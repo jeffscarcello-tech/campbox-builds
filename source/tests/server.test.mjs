@@ -1,0 +1,226 @@
+// Server tests: the real Worker code against a stand-in database. Run: node source/tests/server.test.mjs
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { startSite, call, signIn, club, openCamp, form, signUp, day, hex, newIp, load, makeD1, fakeGithub, SIG } from './harness.mjs';
+const here = path.dirname(fileURLToPath(import.meta.url)), SRC = fs.readFileSync(path.join(here, '..', 'workers', 'loader.js'), 'utf8');
+let fails = 0, n = 0; const ok = (c, name, extra) => { n++; if (!c) { fails++; console.log('FAIL ' + name + (extra === undefined ? '' : '\n     ' + String(typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 400))); } };
+const only = process.argv[2]; const part = async (name, fn) => { if (only && !name.includes(only)) return; const f0 = fails, n0 = n; try { await fn(); } catch (e) { fails++; console.log('FAIL ' + name + ' stopped: ' + (e.stack || e)); } console.log((fails === f0 ? 'ok   ' : 'FAIL ') + name + ' (' + (n - n0) + ' checks)'); };
+
+await part('sign-in', async () => {
+  const s = await startSite(), e = 'coach@example.com';
+  ok((await call(s, 'POST', '/api/auth/start', { email: 'nope' })).error === 'bad_email', 'a bad email is refused');
+  const a = await call(s, 'POST', '/api/auth/start', { email: ' Coach@Example.com ' }); ok(/^\d{6}$/.test(a.devCode), 'test site shows the code');
+  const bad = a.devCode === '111111' ? '222222' : '111111';
+  for (let i = 4; i >= 0; i--) { const r = await call(s, 'POST', '/api/auth/verify', { email: e, code: bad }); ok(r.error === 'wrong_code' && r.triesLeft === i, 'wrong code, tries left ' + i, r); }
+  ok((await call(s, 'POST', '/api/auth/verify', { email: e, code: a.devCode })).error === 'code_expired', 'the right code after 5 wrong ones is refused');
+  const b = await call(s, 'POST', '/api/auth/start', { email: e }); s.env.NOW = () => Date.now() + 11 * 60000;
+  ok((await call(s, 'POST', '/api/auth/verify', { email: e, code: b.devCode })).error === 'code_expired', 'a code stops after 10 minutes'); delete s.env.NOW;
+  const v = await signIn(s, e); ok(v.token && v.user.email === e && v.orgs.length === 0, 'signed in, no club yet');
+  ok(!JSON.stringify(s.DB._db.prepare('SELECT * FROM sessions').all()).includes(v.token), 'the sign-in key is stored only as a hash');
+  ok((await call(s, 'GET', '/api/me', undefined, v.token)).user.email === e, 'the key works');
+  ok((await call(s, 'GET', '/api/me')).error === 'signed_out' && (await call(s, 'GET', '/api/me', undefined, hex(24))).error === 'signed_out', 'no key, or a made-up one, is refused');
+  /* five wrong guesses sent at the same moment count as five */
+  const c = await call(s, 'POST', '/api/auth/start', { email: 'two@example.com' }), g = c.devCode === '333333' ? '444444' : '333333';
+  const many = await Promise.all(Array.from({ length: 12 }, () => call(s, 'POST', '/api/auth/verify', { email: 'two@example.com', code: g })));
+  ok(many.filter(x => x.error === 'wrong_code').length === 5, '12 wrong guesses at once: only 5 are tried', many.map(x => x.error));
+  await call(s, 'POST', '/api/auth/logout', {}, v.token); ok((await call(s, 'GET', '/api/me', undefined, v.token)).error === 'signed_out', 'signing out ends the key');
+  let last; const ip = newIp(); for (let i = 0; i < 22; i++) last = await call(s, 'POST', '/api/auth/start', { email: 'x' + i + '@example.com' }, null, ip); ok(last.error === 'slow_down', 'too many codes from one address are stopped');
+  /* a live site never shows codes; when mail works on the test site the code is not shown either */
+  delete s.env.DEV_CODES; const l = await call(s, 'POST', '/api/auth/start', { email: 'live@example.com' }); ok(l.error === 'email_not_set_up' && !l.devCode, 'without DEV_CODES no code is ever shown', l);
+  s.env.DEV_CODES = '1'; s.env.MAIL_FROM = 'hello@example.com'; const sent = []; s.env.EMAIL = { send: async m => { sent.push(m); } };
+  const m = await call(s, 'POST', '/api/auth/start', { email: 'mail@example.com' }); ok(m.ok && !m.devCode && sent.length === 1 && /\d{6}/.test(sent[0].text), 'with email working the code is only in the email', m);
+  await s.close();
+});
+
+await part('clubs and camps', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club');
+  ok(c.org.name === 'Made-Up Club' && c.org.role === 'owner', 'club made');
+  ok((await call(s, 'POST', '/api/orgs', { name: '  ' }, c.token)).error === 'check', 'a club needs a name');
+  const up = await c.api('PUT', 'club', { name: 'Better Club', color: 'red;}' }); ok(up.error === 'check', 'a colour that is not a colour is refused');
+  const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString('base64');
+  const lg = await c.api('PUT', 'club', { logo: png }); ok(/^\/logo\/o[a-f0-9]{16}\?v=/.test(lg.org.logo), 'a logo is saved', lg);
+  const lr = await fetch(s.url + lg.org.logo); ok(lr.headers.get('content-type') === 'image/png' && lr.headers.get('x-content-type-options') === 'nosniff', 'and served as a picture');
+  ok((await c.api('PUT', 'club', { logo: 'data:image/svg+xml;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64') })).error === 'check', 'an SVG logo is refused (it can carry code)');
+  ok((await c.api('PUT', 'club', { logo: 'data:image/png;base64,' + Buffer.from('<html>').toString('base64') })).error === 'check', 'a page dressed up as a PNG is refused');
+
+  ok((await c.api('POST', 'camps', { name: 'X', start: '2027-02-30', end: '2027-03-02' })).fields.start, 'a date that does not exist is refused');
+  ok((await c.api('POST', 'camps', { name: 'X', start: day(5), end: day(3) })).fields.end, 'the last day cannot be before the first');
+  const k = (await c.api('POST', 'camps', { name: 'Été Camp & Friends', start: day(30), end: day(34), place: 'Gym' })).camp;
+  ok(k.status === 'draft' && /^ete-camp-friends-[a-z0-9]{5}$/.test(k.slug), 'a new camp is a draft with a readable link', k.slug);
+  ok((await call(s, 'GET', '/api/c/' + k.slug)).error === 'not_found', 'parents cannot see a draft');
+  ok((await c.api('GET', 'camps/' + k.id + '/preview')).camp.name === k.name, 'the organizer can preview it');
+  const pub = await c.api('POST', 'camps/' + k.id + '/status', { status: 'open' }); ok(pub.error === 'not_ready' && pub.need.includes('groups'), 'it cannot open without a group', pub);
+  ok((await c.api('POST', 'camps/' + k.id + '/groups', { name: 'A', cap: 0, price: 0 })).error === 'check', 'a group needs at least 1 spot');
+  ok((await c.api('POST', 'camps/' + k.id + '/groups', { name: 'A', cap: 5, price: -1 })).error === 'check' && (await c.api('POST', 'camps/' + k.id + '/groups', { name: 'A', cap: 5, price: 12.5 })).error === 'check', 'a price is whole cents, never below 0');
+  const g = (await c.api('POST', 'camps/' + k.id + '/groups', { name: 'A', cap: 2, price: 5000 })).group; ok(g.taken === 0 && g.left === 2, 'group added', g);
+  const opened = await c.api('POST', 'camps/' + k.id + '/status', { status: 'open' }); ok(opened.camp && opened.camp.status === 'open', 'now it opens');
+  const ed = await c.api('PUT', 'camps/' + k.id, { desc: 'Bring water', sib: 1000, ask: { pickup: false }, qs: [{ label: 'T-shirt size', type: 'choice', opts: ['S', 'M'], req: true }] });
+  ok(ed.camp.desc === 'Bring water' && ed.camp.place === 'Gym' && ed.camp.ask.pickup === false && ed.camp.ask.ec === true && ed.camp.qs[0].id, 'editing one thing leaves the rest alone', ed);
+  const f = form(Object.assign({}, ed.camp, { groups: [g] }), [{ answers: { [ed.camp.qs[0].id]: 'M' } }, { first: 'Blake', answers: { [ed.camp.qs[0].id]: 'S' } }], { pickup: undefined, waiver: null, sign: null });
+  const su = await signUp(s, k, f); ok(su.ok, 'two kids signed up', su);
+  const low = await c.api('PUT', 'camps/' + k.id + '/groups/' + g.id, { name: 'A', cap: 1, price: 5000 }); ok(low.error === 'cap_low' && low.taken === 2, 'a limit cannot go below the kids already in', low);
+  ok((await c.api('DELETE', 'camps/' + k.id + '/groups/' + g.id)).error === 'group_in_use', 'a group with kids cannot be removed');
+  const g2 = (await c.api('POST', 'camps/' + k.id + '/groups', { name: 'B', cap: 2, price: 5000 })).group; ok((await c.api('DELETE', 'camps/' + k.id + '/groups/' + g2.id)).ok, 'an empty one can');
+  await c.api('PUT', 'camps/' + k.id + '/waiver', { text: 'Version one' });
+  const cp = (await c.api('POST', 'camps/' + k.id + '/copy', {})).camp, wd = d => new Date(d + 'T00:00:00Z').getUTCDay();
+  ok(cp.status === 'draft' && cp.slug !== k.slug && cp.groups.length === 1 && cp.groups[0].taken === 0 && cp.waiver.text === 'Version one' && cp.qs.length === 1 && cp.desc === 'Bring water', 'a copy has the setup and none of the kids', cp);
+  ok(wd(cp.start) === wd(k.start) && (Date.parse(cp.start) - Date.parse(k.start)) === 364 * 86400000, 'copied dates move a year and keep the weekday');
+  const list = await c.api('GET', 'camps'); ok(list.camps.length === 2 && list.camps.find(x => x.id === k.id).in === 2, 'the list counts kids', list);
+  const cl = await c.api('POST', 'camps/' + k.id + '/status', { status: 'closed' }); ok(cl.camp.status === 'closed' && (await signUp(s, k, form(Object.assign({}, ed.camp, { groups: [g] }), [{}]))).error === 'closed', 'a closed camp takes no sign-ups');
+  ok((await c.api('POST', 'camps/' + k.id + '/delete', { name: 'wrong' })).error === 'name_mismatch', 'deleting needs the camp name');
+  ok((await c.api('POST', 'camps/' + k.id + '/delete', { name: ' été camp & friends ' })).ok, 'with the name typed it goes');
+  const left = ['cgroups', 'waivers', 'signups', 'kids'].map(t => s.DB._db.prepare('SELECT COUNT(*) n FROM ' + t + ' WHERE camp = ?').get(k.id).n); ok(left.every(x => x === 0), 'nothing of that camp is left', left);
+  await s.close();
+});
+
+await part('sign-up', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club');
+  const camp = await openCamp(c, { sib: 1500 }, [{ name: 'Young', cap: 3, price: 10000 }, { name: 'Old', cap: 1, price: 20000 }]), [g1, g2] = camp.groups;
+  const pubv = await call(s, 'GET', '/api/c/' + camp.slug); ok(pubv.camp.groups[0].left === 3 && pubv.camp.waiver.text && !/pay@|coach@/.test(pubv._text), 'the parent page data has no organizer email', pubv._text);
+  const f = form(camp, [{}, { first: 'Blake', group: g2.id }]);
+  const a = await signUp(s, camp, f); ok(a.ok && /^[a-f0-9]{40}$/.test(a.token), 'signed up', a);
+  const b = await signUp(s, camp, f); ok(b.ok && b.already && b.token === a.token, 'the same Submit again returns the first result');
+  ok((await c.api('GET', 'people')).people.length === 2, 'and makes no second sign-up');
+  const st = await call(s, 'GET', '/api/p/' + a.token); ok(st.owed === 10000 + 20000 - 1500 && st.kids.length === 2 && st.pay.to === 'pay@example.com', 'the private page shows what is owed, with the sibling discount', st);
+  ok((await call(s, 'GET', '/api/p/' + hex(20))).error === 'not_found', 'a made-up private link shows nothing');
+  /* one group full: nothing half saved */
+  const h = await signUp(s, camp, form(camp, [{ first: 'Casey' }, { first: 'Drew', group: g2.id }])); ok(h.error === 'full' && h.groups.length === 1 && h.groups[0] === g2.id, 'a full group is named', h);
+  ok((await c.api('GET', 'people')).people.length === 2 && (await c.api('GET', 'camps/' + camp.id)).camp.groups[0].taken === 1, 'and the brother or sister was not saved alone');
+  const w = await signUp(s, camp, form(camp, [{ first: 'Casey' }, { first: 'Drew', group: g2.id, wait: true }])); ok(w.ok, 'again with the waitlist', w);
+  const ws = await call(s, 'GET', '/api/p/' + w.token); ok(ws.owed === 10000 && ws.kids[1].status === 'wait' && ws.kids[1].pos === 1, 'a waitlisted child owes nothing and has a place in line', ws);
+  /* a spot frees up while someone waits: a new parent cannot jump the line */
+  await c.api('PUT', 'camps/' + camp.id + '/groups/' + g2.id, { name: 'Old', cap: 2, price: 20000 });
+  ok((await signUp(s, camp, form(camp, [{ first: 'Jumper', group: g2.id }]))).error === 'full', 'nobody jumps ahead of the waitlist');
+  ok((await call(s, 'GET', '/api/c/' + camp.slug)).camp.groups[1].left === 0, 'and the page says full');
+  /* checks */
+  const chk = async (over, key, kid) => { const r = await signUp(s, camp, form(camp, [kid || {}], over)); ok(r.error === 'check' && r.fields[key], 'needs ' + key, r); };
+  await chk({}, 'kid0.first', { first: '' }); await chk({}, 'kid0.dob', { dob: '2031-01-01' }); await chk({}, 'kid0.dob', { dob: 'x' }); await chk({}, 'kid0.group', { group: 'g0000000000000000' });
+  await chk({ parent: { name: 'R', email: 'nope', phone: '204 555 0100' } }, 'parent.email'); await chk({ parent: { name: 'R', email: 'r@example.com', phone: '12' } }, 'parent.phone'); await chk({ ec: { name: '', phone: '' } }, 'ec.name');
+  await chk({ sign: { name: '', rel: 'Parent', strokes: SIG } }, 'sign.name'); await chk({ sign: { name: 'R', rel: 'Parent', strokes: [] } }, 'sign.strokes'); await chk({ sign: { name: 'R', rel: 'Parent', strokes: [[['<b>', 1]]] } }, 'sign.strokes');
+  ok((await signUp(s, camp, form(camp, []))).error === 'check' && (await signUp(s, camp, form(camp, Array(9).fill({})))).error === 'check', '1 to 8 kids at a time');
+  ok((await signUp(s, camp, form(camp, [{}], { website: 'http://spam' }))).error === 'blocked', 'the hidden box filled in: a clear no, never a false yes');
+  ok((await signUp(s, camp, 'not json')).error === 'bad_request' && (await signUp(s, camp, form(camp, [{}], { once: 'x' }))).error === 'bad_request', 'nonsense is refused');
+  ok((await signUp(s, camp, form(camp, [{ health: 'x'.repeat(400000) }]))).error === 'too_big', 'a huge form is refused');
+  /* waiver edited while a parent reads it */
+  const f3 = form(camp, [{ first: 'Emery' }]); await c.api('PUT', 'camps/' + camp.id + '/waiver', { text: 'Second made-up wording' });
+  const wr = await signUp(s, camp, f3); ok(wr.error === 'waiver_changed' && wr.waiver.text === 'Second made-up wording', 'a changed waiver must be read and signed again', wr);
+  f3.waiver = wr.waiver.id; ok((await signUp(s, camp, f3)).ok, 'then it goes through');
+  const ppl = (await c.api('GET', 'people')).people, first = ppl.find(p => p.first === 'Avery'), last = ppl.find(p => p.first === 'Emery');
+  const d1 = await c.api('GET', 'people/' + first.id), d2 = await c.api('GET', 'people/' + last.id);
+  ok(d1.signed.text === 'Made-up test waiver. Not legal text.' && d2.signed.text === 'Second made-up wording' && d1.signed.name === 'Robin Sample' && d1.signed.at > 0 && d1.signed.kids.length === 2, 'each keeps the exact words that were signed', d1.signed);
+  ok((await c.api('PUT', 'camps/' + camp.id + '/waiver', { text: 'Second made-up wording' })).camp.waiver.id === f3.waiver, 'saving the same words makes no new version');
+  await s.close();
+});
+
+await part('last spot', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club');
+  for (let round = 0; round < 5; round++) {
+    const camp = await openCamp(c, {}, [{ name: 'G', cap: 3, price: 0 }]);
+    const r = await Promise.all(Array.from({ length: 20 }, (_, i) => signUp(s, camp, form(camp, [{ first: 'Kid' + i }]))));
+    ok(r.filter(x => x.ok).length === 3 && r.filter(x => x.error === 'full').length === 17, '20 at once for 3 spots: 3 in, 17 told it is full', r.map(x => x.error || 'in'));
+    const g = (await c.api('GET', 'camps/' + camp.id)).camp.groups[0]; ok(g.taken === 3, 'the count is 3', g);
+    const f = form(camp, [{ first: 'Twice', wait: true }]), two = await Promise.all([signUp(s, camp, f), signUp(s, camp, f), signUp(s, camp, f)]);
+    ok(two.every(x => x.ok && x.token === two[0].token) && (await c.api('GET', 'people?camp=' + camp.id)).people.filter(p => p.first === 'Twice').length === 1, 'three taps at the same moment: one sign-up', two);
+  }
+  ok(/CHECK \(taken <= cap/.test(SRC), 'the database itself refuses to pass the limit');
+  await s.close();
+});
+
+await part('spam and shared wifi', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, {}, [{ name: 'G', cap: 900, price: 0 }]);
+  const gym = newIp(), r = []; for (let i = 0; i < 40; i++) r.push(await signUp(s, camp, form(camp, [{ first: 'K' + i }], { parent: { name: 'P', email: 'p' + i + '@example.com', phone: '204 555 0100' } }), gym));
+  ok(r.every(x => x.ok), '40 parents on one Wi-Fi all get through', r.filter(x => !x.ok).map(x => x._text));
+  const bot = newIp(), b = await Promise.all(Array.from({ length: 200 }, (_, i) => signUp(s, camp, form(camp, [{ first: 'S' + i }]), bot))); ok(b.filter(x => x.ok).length <= 80 && b.some(x => x.error === 'slow_down'), 'a burst from one address is stopped', b.filter(x => x.ok).length);
+  await s.close();
+});
+
+await part('health notes', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c), W = 'zebrafruitallergy', W2 = 'zebrainhaler';
+  const su = await signUp(s, camp, form(camp, [{ allergies: W, health: W2 }, { first: 'Blake' }])); const seen = [su._text, (await call(s, 'GET', '/api/p/' + su.token))._text];
+  const ppl = await c.api('GET', 'people'); const kid = ppl.people.find(p => p.first === 'Avery'), sib = ppl.people.find(p => p.first === 'Blake');
+  ok(kid.health === true && sib.health === false, 'the list says only that there is a note');
+  for (const p of ['camps', 'camps/' + camp.id, 'camps/' + camp.id + '/preview', 'people', 'people/' + kid.id, 'backup', 'club']) { const r = await c.api('GET', p); ok(r._status === 200, p + ' works', r); seen.push(r._text); }
+  seen.push((await call(s, 'GET', '/api/c/' + camp.slug))._text);
+  ok(!seen.some(t => /zebra|v1\.[A-Za-z0-9+/]/.test(t)), 'the note is in no list, backup, link or page, readable or scrambled');
+  ok(!JSON.stringify(s.DB._db.prepare('SELECT * FROM kids').all()).includes('zebra') && !JSON.stringify(s.DB._db.prepare('SELECT * FROM signups').all()).includes('zebra'), 'and is scrambled in the database');
+  const h = await c.api('GET', 'people/' + kid.id + '/health'); ok(h.allergies === W && h.health === W2, 'the organizer can open it', h);
+  const log = s.DB._db.prepare('SELECT * FROM healthlog').all(); ok(log.length === 1 && log[0].kid === kid.id && log[0].uid === c.user.id, 'and the opening is written down', log);
+  /* a note moved onto another child's row does not open */
+  s.DB._db.prepare('UPDATE kids SET hn = (SELECT hn FROM kids WHERE id = ?) WHERE id = ?').run(kid.id, sib.id); const mv = await c.api('GET', 'people/' + sib.id + '/health'); ok(mv.error === 'cant_open' && !/zebra/.test(mv._text), 'a note is tied to its own child', mv);
+  /* helper without the permission */
+  const hp = await signIn(s, 'helper@example.com'); s.DB._db.prepare("INSERT INTO members (org, uid, role, perms, added) VALUES (?, ?, 'helper', '{\"checkin\":true}', 1)").run(c.org.id, hp.user.id);
+  const as = (m, p, b) => call(s, m, c.base + p, b, hp.token);
+  const no = await as('GET', 'people/' + kid.id + '/health'); ok(no.error === 'not_allowed' && !/zebra/.test(no._text), 'a helper without permission is refused by the server', no);
+  const hl = await as('GET', 'people'), hd = await as('GET', 'people/' + kid.id); ok(hl.people.length === 2 && !/"price"|"owed"/.test(hl._text + hd._text), 'and sees no amounts', hd);
+  for (const [m, p, b] of [['PUT', 'club', { name: 'Hacked' }], ['POST', 'camps', { name: 'X', start: day(1), end: day(2) }], ['PUT', 'camps/' + camp.id, { desc: 'x' }], ['POST', 'camps/' + camp.id + '/delete', { name: camp.name }], ['GET', 'backup'], ['POST', 'restore', {}], ['POST', 'camps/' + camp.id + '/status', { status: 'closed' }], ['PUT', 'camps/' + camp.id + '/waiver', { text: 'x' }]]) ok((await as(m, p, b)).error === 'not_allowed', 'a helper cannot ' + m + ' ' + p.replace(/[a-f0-9]{16}/, 'id'));
+  /* clean-up 30 days after camp */
+  s.env.NOW = () => Date.parse(camp.end) + 29 * 86400000; await s.cron(); ok(s.DB._db.prepare('SELECT hn FROM kids WHERE id = ?').get(kid.id).hn, '29 days after camp the note is still there');
+  s.env.NOW = () => Date.parse(camp.end) + 32 * 86400000; await s.cron(); ok(s.DB._db.prepare('SELECT hn FROM kids WHERE id = ?').get(kid.id).hn === null && s.DB._db.prepare('SELECT COUNT(*) n FROM kids').get().n === 2, 'after 30 days it is deleted and the sign-up stays');
+  delete s.env.NOW; delete s.env.HEALTH_KEY; const nk = await signUp(s, camp, form(camp, [{ first: 'Nokey', allergies: W }])); ok(nk.error === 'not_set_up' && !(await c.api('GET', 'people')).people.some(p => p.first === 'Nokey'), 'with no key nothing is saved unscrambled', nk);
+  await s.close();
+});
+
+await part('two organizers', async () => {
+  const s = await startSite(), a = await club(s, 'a@example.com', 'Club A'), b = await club(s, 'b@example.com', 'Club B');
+  const ca = await openCamp(a, { name: 'Zebra Secret Camp' }), cb = await openCamp(b); await signUp(s, ca, form(ca, [{ first: 'Zebrakid', allergies: 'zebra' }]));
+  const kid = (await a.api('GET', 'people')).people[0], before = JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog'].map(t => s.DB._db.prepare('SELECT * FROM ' + t).all()));
+  /* every organizer route in the source, tried by B with A's ids: through A's club, and through B's own club */
+  const routes = [...SRC.matchAll(/^\s*\['(GET|POST|PUT|DELETE)', '([^']+)', '(any|owner|health)'/gm)].map(m => [m[1], m[2]]); ok(routes.length >= 17, 'found the route list', routes.length);
+  const body = { name: ca.name, start: day(1), end: day(2), cap: 5, price: 0, text: 'x', status: 'closed', desc: 'hacked' }, fill = (p, camp, g, k) => p.replace(':camp', camp).replace(':group', g).replace(':kid', k);
+  const fake = (m, p) => call(s, m, '/api/o/o0000000000000000/' + p, m === 'GET' ? undefined : body, b.token);
+  for (const [m, p] of routes) {
+    const real = fill(p, ca.id, ca.groups[0].id, kid.id), none = fill(p, 'c0000000000000000', 'g0000000000000000', 'k0000000000000000');
+    const r1 = await call(s, m, a.base + real, m === 'GET' ? undefined : body, b.token), r0 = await fake(m, none);
+    ok(r1._status === 404 && r1._text === r0._text, 'B in A\'s club: ' + m + ' ' + p + ' looks like it does not exist', r1);
+    if (/:/.test(p)) { const r2 = await b.api(m, real, m === 'GET' ? undefined : body), r3 = await b.api(m, none, m === 'GET' ? undefined : body); ok(r2._status === 404 && r2._text === r3._text && !/zebra/i.test(r2._text), 'A\'s ids through B\'s club: ' + m + ' ' + p, r2); }
+    ok((await call(s, m, a.base + real, m === 'GET' ? undefined : body))._status === 401, 'signed out: ' + m + ' ' + p);
+  }
+  ok((await b.api('GET', 'people?camp=' + ca.id)).people.length === 0, 'A\'s camp as a filter shows nothing');
+  ok((await b.api('POST', 'camps/' + cb.id + '/groups', { name: 'G', cap: 1, price: 0, org: a.org.id, camp: ca.id })).group && (await a.api('GET', 'camps/' + ca.id)).camp.groups.length === 1, 'ids slipped into the body are ignored');
+  const mix = await signUp(s, cb, form(cb, [{ group: ca.groups[0].id }])); ok(mix.error === 'check', 'a sign-up cannot use another camp\'s group', mix);
+  const mw = await signUp(s, cb, form(cb, [{}], { waiver: ca.waiver.id })); ok(mw.error === 'waiver_changed' && !/zebra/i.test(mw._text), 'or another camp\'s waiver');
+  s.DB._db.prepare('DELETE FROM signups WHERE org = ?').run(b.org.id);
+  ok(JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog'].map(t => s.DB._db.prepare('SELECT * FROM ' + t + (t === 'orgs' ? ' WHERE id' : ' WHERE org') + ' = ?').all(a.org.id))) === JSON.stringify(JSON.parse(before).map(rows => rows.filter(r => (r.org || r.id) === a.org.id))), 'nothing of A\'s changed');
+  /* the source: organizer tables are only reached through scoped() or the short list of named exceptions */
+  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
+  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['clean up', 'find camp by link', 'find sign up by link']), 'the exceptions are the three we know', sys);
+  await s.close();
+});
+
+await part('backup and restore', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, {}, [{ name: 'G', cap: 2, price: 1000 }]);
+  await signUp(s, camp, form(camp, [{ allergies: 'zebra' }, { first: 'Blake' }])); await signUp(s, camp, form(camp, [{ first: 'Waits', wait: true }]));
+  const b = await c.api('GET', 'backup'); ok(b.app === 'camptally' && !/zebra|coach@example/.test(b._text) && !/[a-f0-9]{64}/.test(b._text), 'the backup has no health notes, sign-ins or link keys');
+  const other = await club(s, 'other@example.com', 'Other Club'), r = await call(s, 'POST', other.base + 'restore', b._text, other.token); ok(r.ok && r.camps === 1 && r.people === 3, 'restored into another club', r);
+  const oc = (await other.api('GET', 'camps')).camps; ok(oc.length === 1 && oc[0].status === 'draft' && oc[0].id !== camp.id && oc[0].in === 2 && oc[0].waiting === 1, 'as a new draft copy', oc);
+  const p = (await other.api('GET', 'people')).people, d = await other.api('GET', 'people/' + p.find(x => x.first === 'Avery').id); ok(d.signed.text === 'Made-up test waiver. Not legal text.' && d.signed.restored === true, 'signed waivers come back marked as from a backup', d.signed);
+  ok((await c.api('GET', 'camps')).camps.length === 1 && (await c.api('GET', 'people')).people.length === 3, 'the first club is untouched');
+  ok((await c.api('POST', 'restore', { app: 'crankpulse' })).error === 'not_a_backup' && (await c.api('POST', 'restore', { app: 'camptally', v: 1, camps: [{ name: 5 }] })).error === 'not_a_backup', 'other files are refused');
+  const evil = JSON.parse(b._text); delete evil._status; evil.camps[0].groups[0].cap = 1; ok((await c.api('POST', 'restore', evil)).ok && (await c.api('GET', 'camps')).camps.length === 2, 'a file with fewer spots than kids still opens');
+  await s.close();
+});
+
+await part('two hundred', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, {}, [{ name: 'G', cap: 250, price: 1000 }]);
+  for (let i = 0; i < 100; i++) await signUp(s, camp, form(camp, [{ first: 'K' + i }, { first: 'L' + i }]));
+  const n0 = s.DB._log.length, p = await c.api('GET', 'people?camp=' + camp.id); ok(p.people.length === 200 && s.DB._log.length - n0 < 10, '200 kids in a handful of queries', s.DB._log.length - n0);
+  const b = await c.api('GET', 'backup'), n1 = s.DB._log.length, r = await c.api('POST', 'restore', b._text); ok(r.people === 200 && s.DB._log.length - n1 < 25, 'and restored in a handful too', [r, s.DB._log.length - n1]);
+  await s.close();
+});
+
+await part('app serving and updater', async () => {
+  const s = await startSite(), h0 = await call(s, 'GET', '/api/health'); ok(h0.ok === false && h0.loader, 'health answers before an app is installed');
+  const app = b => JSON.stringify({ app: 'camptally', build: b, label: '0.1', html: '<html>' + 'x'.repeat(1200) + '🏐</html>', parent: '<html><title>__CAMP__</title><meta content="__ABOUT__">__CAMP__</html>', csp: { app: ["'sha256-a'"], parent: ["'sha256-b'"] }, sw: 'sw', manifest: '{}', icon_svg: '<svg/>', i192: 'AA==', i512: 'AA==', apple: 'AA==', files: {} });
+  const up = await load('updater.js'), files = { 'test/build.txt': 'ct-1\n', 'test/app.json': app('ct-1') }, undo = fakeGithub(files), go = async () => { const w = []; await up.scheduled({}, { TEST_DB: s.DB }, { waitUntil: p => w.push(p) }); await Promise.all(w); };
+  await go(); const h = await call(s, 'GET', '/api/health'); ok(h.build === 'ct-1' && h.updater.r === 'installed ct-1', 'the updater installs a build', h);
+  files['test/build.txt'] = 'ct-2'; files['test/app.json'] = app('ct-2').replace('camptally', 'crankpulse'); await go(); ok((await call(s, 'GET', '/api/health')).updater.r === 'wrong_app', 'another app\'s file is refused');
+  files['test/app.json'] = app('ct-3'); await go(); ok((await call(s, 'GET', '/api/health')).updater.r === 'build_name_mismatch' , 'a half-pushed build is refused'); undo();
+  const c = await club(s, 'coach@example.com', 'Club <b>"X"'), camp = await openCamp(c, { name: 'Camp <script>alert(1)</script>' });
+  const pg = await fetch(s.url + '/c/' + camp.slug), t = await pg.text(); ok(t.includes('Camp &lt;script&gt;') && !t.includes('<script>alert') && !t.includes('__CAMP__'), 'camp names are made safe in the page', t.slice(0, 200));
+  ok(/script-src 'self' 'sha256-b'/.test(pg.headers.get('content-security-policy')) && pg.headers.get('x-frame-options') === 'DENY', 'only our own scripts may run');
+  const pp = await fetch(s.url + '/p/' + hex(20)); ok(pp.headers.get('referrer-policy') === 'no-referrer' && /noindex/.test(pp.headers.get('x-robots-tag') || ''), 'private pages are not indexed or leaked to other sites');
+  const adm = async pw => { const f = new FormData(); f.set('pw', pw); f.set('f', new File([app('ct-9')], 'app.json')); return (await fetch(s.url + '/admin', { method: 'POST', body: f, headers: { 'x-test-ip': '9.9.9.9' } })).text(); };
+  ok(/Wrong/.test(await adm('no')) && /Installed/.test(await adm('pw')), 'manual install needs the password');
+  ok((await fetch(s.url + '/nothing')).status === 404 && (await call(s, 'GET', '/api/nothing'))._status === 404, 'unknown addresses are 404');
+  await s.close();
+});
+console.log('\n' + (n - fails) + '/' + n + ' checks passed'); process.exit(fails ? 1 : 0);

@@ -1,0 +1,91 @@
+// Test harness, adapted from CrankPulse tests/harness.mjs (read only original).
+// Runs the REAL loader.js and updater.js against node:sqlite standing in for D1.
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const wdir = path.join(here, '..', 'workers');
+export function makeD1() {
+  const db = new DatabaseSync(':memory:');
+  const log = [];
+  /* D1 refuses more than 100 values in one statement and strings over 2 MB; the stand-in does too */
+  const check = args => { if (args.length > 100) throw new Error('D1_ERROR: too many SQL variables'); args.forEach(a => { if (a === undefined) throw new Error('D1_TYPE_ERROR: undefined'); if (typeof a === 'boolean') throw new Error('test: bind 0 or 1, not a boolean'); if (typeof a === 'string' && a.length > 2000000) throw new Error('D1_ERROR: string or blob too big'); }); return args; };
+  const stmt = sql => { let args = []; const o = {
+    bind(...a) { args = check(a); return o; },
+    async first() { log.push(sql); return db.prepare(sql).get(...args) ?? null; },
+    async all() { log.push(sql); return { results: db.prepare(sql).all(...args) }; },
+    async run() { log.push(sql); const r = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
+    _run() { log.push(sql); const p = db.prepare(sql); if (/^\s*SELECT|RETURNING/i.test(sql)) return { results: p.all(...args), meta: { changes: 0 } }; const r = p.run(...args); return { results: [], meta: { changes: Number(r.changes) } }; } }; return o; };
+  /* D1 runs a batch as one transaction: if any statement fails, none of it is saved */
+  return { prepare: stmt, batch: async list => { await null; db.exec('BEGIN'); try { const out = list.map(s => s._run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } }, _db: db, _log: log };
+}
+export async function load(name) { const src = fs.readFileSync(path.join(wdir, name), 'utf8'); return (await import('data:text/javascript;base64,' + Buffer.from(src + '\n//' + Math.random()).toString('base64'))).default; }
+/* fake GitHub for the updater: serves files from a map */
+export function fakeGithub(files) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    const m = /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^/]+\/(.+?)\?/.exec(String(u));
+    if (m) { const f = files[m[1]]; return f == null ? new Response('no', { status: 404 }) : new Response(f); }
+    return real(u, o);
+  };
+  return () => { globalThis.fetch = real; };
+}
+export const HEALTH_KEY = Buffer.alloc(32, 7).toString('base64');   // made up, for tests only
+export async function startSite(opts = {}) {
+  const loader = await load('loader.js'), DB = makeD1(), site = { mails: [], down: false, dropReply: 0 };
+  const env = Object.assign({ DB, DEV_CODES: '1', ADMIN_PASSWORD: 'pw', HEALTH_KEY }, opts.env || {});
+  const server = http.createServer(async (req, res) => {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    if (site.down) return req.socket.destroy();
+    const body = chunks.length ? Buffer.concat(chunks) : undefined, waits = [];
+    const r = new Request('http://' + (req.headers.host || 'localhost') + req.url, { method: req.method, headers: Object.assign({ 'CF-Connecting-IP': req.headers['x-test-ip'] || '1.1.1.1' }, req.headers), body: ['GET', 'HEAD'].includes(req.method) ? undefined : body, duplex: 'half' });
+    try {
+      const out = await loader.fetch(r, env, { waitUntil(p) { waits.push(p); } }); await Promise.all(waits);
+      const buf = Buffer.from(await out.arrayBuffer());
+      /* the server did the work, but the phone never hears back */
+      if (site.dropReply > 0 && req.method === 'POST' && /signup$/.test(req.url)) { site.dropReply--; return req.socket.destroy(); }
+      res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(buf);
+    } catch (e) { site.lastError = e; res.writeHead(500); res.end(String(e && e.stack || e)); }
+  });
+  await new Promise(r => server.listen(opts.port || 0, r));
+  return Object.assign(site, { url: 'http://localhost:' + server.address().port, env, DB, loader, cron: async () => { const w = []; await loader.scheduled({}, env, { waitUntil: p => w.push(p) }); await Promise.all(w); }, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) });
+}
+export async function installBuild(DB, dist) {
+  const updater = await load('updater.js');
+  const files = { 'test/build.txt': fs.readFileSync(path.join(dist, 'build.txt'), 'utf8'), 'test/app.json': fs.readFileSync(path.join(dist, 'app.json'), 'utf8') };
+  const restore = fakeGithub(files);
+  try { const waits = []; await updater.scheduled({}, { TEST_DB: DB }, { waitUntil: p => waits.push(p) }); await Promise.all(waits); } finally { restore(); }
+}
+
+/* ---------- made-up people and camps for tests ---------- */
+let ipN = 0; export const newIp = () => { ipN++; return '10.' + (ipN >> 16 & 255) + '.' + (ipN >> 8 & 255) + '.' + (ipN & 255); };
+export const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join('');
+export async function call(site, method, p, body, token, ip) {
+  const r = await fetch(site.url + p, { method, headers: Object.assign({ 'Content-Type': 'application/json', 'x-test-ip': ip || newIp() }, token ? { Authorization: 'Bearer ' + token } : {}), body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+  const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {} j._status = r.status; j._text = t; return j;
+}
+export async function signIn(site, email) {
+  const s = await call(site, 'POST', '/api/auth/start', { email }), v = await call(site, 'POST', '/api/auth/verify', { email, code: s.devCode, device: 'Test' });
+  if (!v.token) throw new Error('sign-in failed ' + s._text + v._text); return v;
+}
+export async function club(site, email, name) {
+  const u = await signIn(site, email), o = await call(site, 'POST', '/api/orgs', { name, color: '#1d5fbf', payTo: 'pay@example.com' }, u.token);
+  const base = '/api/o/' + o.org.id + '/';
+  return { token: u.token, user: u.user, org: o.org, base, api: (m, p, b) => call(site, m, base + p, b, u.token) };
+}
+export const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+export async function openCamp(c, over = {}, groups = [{ name: 'Ages 9 to 11', cap: 12, price: 12500, ageMin: 9, ageMax: 11 }], waiver = 'Made-up test waiver. Not legal text.') {
+  const camp = (await c.api('POST', 'camps', Object.assign({ name: 'Test Volleyball Camp', start: day(30), end: day(34), from: '09:00', to: '12:00', place: 'Made-Up Gym' }, over))).camp;
+  const gs = []; for (const g of groups) { const r = await c.api('POST', 'camps/' + camp.id + '/groups', g); if (!r.group) throw new Error(r._text); gs.push(r.group); }
+  if (waiver) await c.api('PUT', 'camps/' + camp.id + '/waiver', { text: waiver });
+  const p = await c.api('POST', 'camps/' + camp.id + '/status', { status: 'open' }); if (!p.camp) throw new Error(p._text);
+  return Object.assign(p.camp, { groups: gs });
+}
+export const SIG = [[[10, 50], [40, 20], [80, 60], [120, 30], [160, 55], [200, 40]]];
+export function form(camp, kids, over = {}) {
+  return Object.assign({ once: hex(16), website: '', waiver: camp.waiver ? camp.waiver.id : null,
+    parent: { name: 'Robin Sample', email: 'robin@example.com', phone: '204 555 0100' }, ec: { name: 'Sam Sample', phone: '204 555 0101', rel: 'Aunt' }, pickup: 'Robin, Sam',
+    kids: kids.map(k => Object.assign({ first: 'Avery', last: 'Sample', dob: '2016-05-04', group: camp.groups[0].id, allergies: '', health: '', answers: {} }, k)),
+    sign: { name: 'Robin Sample', rel: 'Parent', strokes: SIG } }, over);
+}
+export const signUp = (site, camp, f, ip) => call(site, 'POST', '/api/c/' + camp.slug + '/signup', f, null, ip);
