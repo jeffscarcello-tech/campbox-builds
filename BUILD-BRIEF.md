@@ -3,7 +3,7 @@
 Status: **approved by the owner on 2026-12-22**, including the stage 1 list in section 10. The live site and Stripe are asked again.
 Written 2026-12-22. This repo is public: no keys, real names, emails or real children's details in it.
 
-**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet. The first four ideas were turned down: it is a sports camp app, so nothing with tents or outdoor camping. The owner picked Huddle (kids in a ring from above) from the ten sports ideas in `logo-ideas/round-2/`. Ten versions of it and five colours are in `logo-ideas/huddle/`, waiting for the final pick.
+**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The first four ideas were turned down: it is a sports camp app, so nothing with tents or outdoor camping. The owner picked Huddle (kids in a ring from above) from the ten sports ideas in `logo-ideas/round-2/`. Ten versions of it and five colours are in `logo-ideas/huddle/`. The owner picked version 6 (Checked in) in colour E (navy).
 
 ## 1. What it is and why
 

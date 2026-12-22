@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is meant to be public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261222b (0.1.1), 2026-12-22.** Logo picked: Huddle 6 in navy, with navy buttons in light and gold in dark.
 - **ct-20261222a (0.1.0), 2026-12-22.** First test build: sign-in, clubs, camps, the parent sign-up page and a read-only People list. Worker code t1.
 
 ## Folders

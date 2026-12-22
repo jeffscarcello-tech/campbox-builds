@@ -1,6 +1,6 @@
 {
-  "note": "The logo pick lives here and in icon.svg. Change both, then run build.mjs.",
-  "tile": "#C2371F",
-  "light": { "acc": "#b5301a", "onacc": "#ffffff" },
-  "dark": { "acc": "#ff8d74", "onacc": "#1d0a05" }
+  "note": "Logo: Huddle 6 (Checked in), colour E (navy), picked 2026-12-22. The pick lives here and in icon.svg. Change both, then run build.mjs.",
+  "tile": "#17233F",
+  "light": { "acc": "#1f3264", "onacc": "#ffffff" },
+  "dark": { "acc": "#ffc83d", "onacc": "#1c1503" }
 }
