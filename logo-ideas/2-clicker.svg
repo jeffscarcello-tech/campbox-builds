@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CampTally logo idea 2, Clicker"><rect width="512" height="512" rx="112" fill="#A81E4B"/>
-<rect x="404" y="222" width="58" height="84" rx="18" fill="#F0C9B8"/>
-<g transform="rotate(-24 256 264)"><rect x="188" y="44" width="136" height="70" rx="24" fill="#FFC83D"/></g>
-<circle cx="256" cy="268" r="176" fill="#FFF4EC"/><circle cx="256" cy="268" r="150" fill="none" stroke="#F0C9B8" stroke-width="8"/>
-<rect x="118" y="208" width="276" height="120" rx="22" fill="#3A0A1B"/>
-<path d="M187 208 V328 M256 208 V328 M325 208 V328" stroke="#FFF4EC" stroke-opacity=".35" stroke-width="6"/>
-<g fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"><rect x="138" y="238" width="30" height="60" rx="15"/><rect x="207" y="238" width="30" height="60" rx="15"/><path d="M275 252 Q277 238 291 238 Q307 238 306 254 Q305 264 274 298 H307"/><path d="M364 298 V238 L342 280 H375" stroke="#FFC83D"/></g></svg>

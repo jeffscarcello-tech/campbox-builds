@@ -3,7 +3,7 @@
 Status: **draft, waiting for the owner's yes.** Nothing is built or created yet.
 Written 2026-12-22. This repo is public: no keys, real names, emails or real children's details in it.
 
-**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet: four ideas are in `logo-ideas/`.
+**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet. The first four ideas were turned down: it is a sports camp app, so nothing with tents or outdoor camping. Ten sports ideas are in `logo-ideas/round-2/`.
 
 ## 1. What it is and why
 
