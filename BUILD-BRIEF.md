@@ -1,9 +1,9 @@
 # CampTally: Build Brief
 
-Status: **draft, waiting for the owner's yes.** Nothing is built or created yet.
+Status: **approved by the owner on 2026-12-22**, including the stage 1 list in section 10. The live site and Stripe are asked again.
 Written 2026-12-22. This repo is public: no keys, real names, emails or real children's details in it.
 
-**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet. The first four ideas were turned down: it is a sports camp app, so nothing with tents or outdoor camping. Ten sports ideas are in `logo-ideas/round-2/`.
+**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet. The first four ideas were turned down: it is a sports camp app, so nothing with tents or outdoor camping. The owner picked Huddle (kids in a ring from above) from the ten sports ideas in `logo-ideas/round-2/`. Ten versions of it and five colours are in `logo-ideas/huddle/`, waiting for the final pick.
 
 ## 1. What it is and why
 
@@ -171,7 +171,7 @@ CrankPulse's tour, a11y, buttons and sheet tests, copied and adapted: 375, 393 a
 
 ## 10. What will be created
 
-**Nothing here exists yet, and none of it is made without a yes.** On 2026-12-22 no Worker, database or shotpulse.app address used the name.
+The stage 1 rows were approved on 2026-12-22. The rows marked "asked again" were not. On 2026-12-22 no Worker, database or shotpulse.app address used the name.
 
 | When | What |
 |---|---|
