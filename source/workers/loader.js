@@ -2,7 +2,7 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't2';
+const LOADER = 't3';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
@@ -14,6 +14,8 @@ const MAX_BACKUP = 1900000;       // bytes of one backup file
 const MAX_LOGO = 150000;          // bytes of a club logo
 const FORM_BURST = 80, FORM_WINDOW = 600000;   // sign-ups from one address to one camp in 10 minutes (a gym on one Wi-Fi fits)
 const HEALTH_DAYS = 30;           // health notes are deleted this many days after camp
+const OFFER_HOURS = 48;           // how long an offered waitlist spot is held
+const MAX_PAYS = 60;              // payments kept for one family
 const SALT = 'camptally:';
 /* Bindings and secrets. DB: the database. HEALTH_KEY (secret): 32 random bytes in base64, scrambles health notes; if lost, notes
    already saved can't be opened. ADMIN_PASSWORD (secret): manual install page. EMAIL + MAIL_FROM: Cloudflare Email.
@@ -57,11 +59,23 @@ async function ready(env) {
     T('waivers (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, body TEXT NOT NULL, at INTEGER NOT NULL)'),
     /* th: hash of the parent's private link, made from the form's one-time id, so a second tap can't make a second sign-up */
     T('signups (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, th TEXT UNIQUE NOT NULL, d TEXT NOT NULL, waiver TEXT, signed TEXT, created INTEGER NOT NULL)'),
-    T('kids (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, grp TEXT NOT NULL, first TEXT NOT NULL, last TEXT NOT NULL, dob TEXT NOT NULL, status TEXT NOT NULL, price INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, answers TEXT NOT NULL, hn TEXT, seq INTEGER NOT NULL)'),
+    T('kids (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, grp TEXT NOT NULL, first TEXT NOT NULL, last TEXT NOT NULL, dob TEXT NOT NULL, status TEXT NOT NULL, price INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, answers TEXT NOT NULL, hn TEXT, seq INTEGER NOT NULL, offer INTEGER, why TEXT)'),
+    /* money belongs to the sign-up (the family). A refund is an amount below 0. Paid and owing are always worked out, never stored */
+    T("pays (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, amt INTEGER NOT NULL, how TEXT NOT NULL, day TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', uid TEXT NOT NULL, at INTEGER NOT NULL)"),
+    /* more private links to the same sign-up, for offers and lost links. id is the link's hash */
+    T('links (id TEXT PRIMARY KEY, org TEXT NOT NULL, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, at INTEGER NOT NULL)'),
     T('healthlog (id TEXT PRIMARY KEY, org TEXT NOT NULL, kid TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
-    I('camps_org ON camps (org)'), I('cgroups_camp ON cgroups (org, camp)'), I('waivers_camp ON waivers (org, camp)'), I('signups_camp ON signups (org, camp)'), I('kids_camp ON kids (org, camp)'), I('kids_signup ON kids (org, signup)'), I('members_uid ON members (uid)'), I('healthlog_kid ON healthlog (org, kid)')
+    I('camps_org ON camps (org)'), I('cgroups_camp ON cgroups (org, camp)'), I('waivers_camp ON waivers (org, camp)'), I('signups_camp ON signups (org, camp)'), I('kids_camp ON kids (org, camp)'), I('kids_signup ON kids (org, signup)'), I('members_uid ON members (uid)'), I('healthlog_kid ON healthlog (org, kid)'), I('pays_signup ON pays (org, signup)'), I('pays_camp ON pays (org, camp)'), I('links_signup ON links (org, signup)')
   ]);
+  await newColumns(env);
   ensured = true;
+}
+/* tables made by an earlier version don't have the newest columns. Two copies of the Worker may both try; the second one's error is fine */
+async function newColumns(env) {
+  const run = q => env.DB.prepare(q).run();
+  try { await run('SELECT offer, why FROM kids LIMIT 1'); } catch (e) {
+    for (const c of ['offer INTEGER', 'why TEXT']) try { await run('ALTER TABLE kids ADD COLUMN ' + c); } catch (x) { if (!/duplicate column/i.test(String(x && x.message))) throw x; }
+  }
 }
 /* The wall between organizers. Every query on an organizer's rows is made here: the organizer id is always ?1, and a query
    that does not use it is refused. (tests/server.test.mjs also fails if any code goes around this.) */
@@ -74,7 +88,7 @@ function scoped(env, org) {
   };
   return { org, st, first: (sql, ...a) => st(sql, ...a).first(), all: async (sql, ...a) => (await st(sql, ...a).all()).results || [], run: (sql, ...a) => st(sql, ...a).run(), batch: list => env.DB.batch(list) };
 }
-/* The only three jobs that look across organizers, each named. */
+/* The only four jobs that look across organizers, each named. */
 const sys = (env, why, sql, ...a) => env.DB.prepare(sql).bind(...a);
 
 /* fixed-window rate limit, counted in one step so a burst can't slip past it */
@@ -255,7 +269,7 @@ const newWaiverSt = (q, id, camp, text, at) => q.st('INSERT INTO waivers (id, or
 /* what a parent may see of a camp and its club */
 const publicCamp = (camp, o) => { const { id, created, in: n, waiting, cap, groups, payNote, waiver, ...c } = camp; return { club: { name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null }, camp: Object.assign(c, { groups: groups.map(({ cap, taken, waiting, ...g }) => g), waiver: waiver ? { id: waiver.id, text: waiver.text } : null }) }; };
 
-/* ---------- the organizer's routes. who: any = helpers too, owner = the organizer, health = allowed to open health notes ---------- */
+/* ---------- the organizer's routes. who: any = helpers too, owner = the organizer, health = allowed to open health notes, pay = allowed to see and record payments ---------- */
 const ROUTES = [
   ['GET', 'club', 'any', async x => json({ org: x.club })],
   ['PUT', 'club', 'owner', saveClub],
@@ -274,6 +288,13 @@ const ROUTES = [
   ['GET', 'people', 'any', listPeople],
   ['GET', 'people/:kid', 'any', onePerson],
   ['GET', 'people/:kid/health', 'health', openHealth],
+  ['POST', 'people/:kid/paid', 'pay', markPaid],
+  ['POST', 'people/:kid/pays', 'pay', addPay],
+  ['POST', 'people/:kid/pays/:pay', 'pay', switchPay],
+  ['DELETE', 'people/:kid/pays/:pay', 'pay', dropPay],
+  ['POST', 'people/:kid/spot', 'owner', moveSpot],
+  ['POST', 'people/:kid/link', 'owner', async x => json({ ok: true, link: await freshLink(x) })],
+  ['GET', 'camps/:camp/export', 'owner', exportCamp],
   ['GET', 'backup', 'owner', backup],
   ['POST', 'restore', 'owner', restore],
 ];
@@ -287,10 +308,11 @@ async function organizer(request, env, path, url) {
     if (r.m !== request.method) continue; const k = r.re.exec(m[2]); if (!k) continue;
     const x = { env, url, u, q: scoped(env, row.id), orgRow: row, club: orgOut(row, row), t: nowMs(env) }, id = {}; r.keys.forEach((n, i) => { id[n] = k[i + 1]; });
     if (r.need === 'owner' && row.role !== 'owner') return bad('not_allowed', 403);
-    if (r.need === 'health' && !x.club.perms.health) return bad('not_allowed', 403);
+    if ((r.need === 'health' || r.need === 'pay') && !x.club.perms[r.need]) return bad('not_allowed', 403);
     if (id.camp && !(x.camp = await getCamp(x.q, id.camp))) return gone();
     if (id.group && !(x.group = x.camp.groups.find(g => g.id === id.group))) return gone();
     if (id.kid && !(x.kid = await x.q.first('SELECT * FROM kids WHERE org = ?1 AND id = ?2', id.kid))) return gone();
+    if (id.pay && !(x.pay = await x.q.first('SELECT * FROM pays WHERE org = ?1 AND id = ?2 AND signup = ?3', id.pay, x.kid.signup))) return gone();
     if (request.method === 'POST' || request.method === 'PUT') { const { b, err } = await body(request, r.fn === restore ? MAX_BACKUP : 220000); if (err) return err; x.b = b; }
     return r.fn(x);
   }
@@ -356,18 +378,88 @@ async function deleteGroup(x) {
   const r = await x.q.run('DELETE FROM cgroups WHERE org = ?1 AND id = ?2 AND NOT EXISTS (SELECT 1 FROM kids WHERE org = ?1 AND grp = ?2)', x.group.id); return r.meta.changes ? json({ ok: true }) : bad('group_in_use', 409);
 }
 
+/* ---------- payments ---------- */
+const HOW = ['etransfer', 'cash', 'other'];
+const payOut = p => ({ id: p.id, amt: p.amt, how: p.how, day: p.day, ref: p.ref });
+/* what each family owes and has paid */
+async function families(q, kids, camp) {
+  const f = {}; kids.forEach(k => { const o = f[k.signup] = f[k.signup] || { owed: 0, paid: 0 }; if (k.status === 'in') o.owed += k.price - k.off; });
+  (camp ? await q.all('SELECT signup, SUM(amt) AS n FROM pays WHERE org = ?1 AND camp = ?2 GROUP BY signup', camp) : await q.all('SELECT signup, SUM(amt) AS n FROM pays WHERE org = ?1 GROUP BY signup')).forEach(r => { if (f[r.signup]) f[r.signup].paid = r.n; });
+  return f;
+}
+const family = async (q, signup) => { const r = await q.first("SELECT (SELECT COALESCE(SUM(price - off), 0) FROM kids WHERE org = ?1 AND signup = ?2 AND status = 'in') AS owed, (SELECT COALESCE(SUM(amt), 0) FROM pays WHERE org = ?1 AND signup = ?2) AS paid", signup); return { owed: r.owed, paid: r.paid }; };
+function payFields(b) { const f = {}; if (!HOW.includes(b.how)) f.how = 'Pick how it was paid'; if (!isDay(b.day)) f.day = 'Check the date'; return f; }
+/* one tap: adds whatever is still owed. The database works that out and saves it in one step, so two taps or two phones can't do it twice */
+async function markPaid(x) {
+  const f = payFields(x.b); if (Object.keys(f).length) return bad('check', 400, { fields: f }); const id = newId('p'), s = x.kid.signup;
+  await x.q.run("INSERT INTO pays (id, org, camp, signup, amt, how, day, ref, uid, at) SELECT ?2, ?1, s.camp, s.id, s.due, ?4, ?5, '', ?6, ?7 FROM (SELECT id, camp, (SELECT COALESCE(SUM(price - off), 0) FROM kids WHERE org = ?1 AND signup = ?3 AND status = 'in') - (SELECT COALESCE(SUM(amt), 0) FROM pays WHERE org = ?1 AND signup = ?3) AS due FROM signups WHERE org = ?1 AND id = ?3) s WHERE s.due > 0", id, s, x.b.how, x.b.day, x.u.id, x.t);
+  const p = await x.q.first('SELECT * FROM pays WHERE org = ?1 AND id = ?2', id); return json(Object.assign({ ok: true, fam: await family(x.q, s) }, p ? { pay: payOut(p) } : {}));
+}
+/* part of it, or a refund. The one-time id makes a second tap the same payment */
+async function addPay(x) {
+  const b = x.b, s = x.kid.signup; if (!/^[a-f0-9]{32}$/.test(b.once || '')) return bad('bad_request');
+  const f = payFields(b); if (!Number.isInteger(b.amt) || !b.amt || Math.abs(b.amt) > 1000000) f.amt = 'Enter an amount, like 50 or 62.50'; if (Object.keys(f).length) return bad('check', 400, { fields: f });
+  if ((await x.q.first('SELECT COUNT(*) AS n FROM pays WHERE org = ?1 AND signup = ?2', s)).n >= MAX_PAYS) return bad('too_many');
+  const id = 'p' + (await sha('pay:' + x.q.org + ':' + s + ':' + b.once)).slice(0, 16);
+  await x.q.run('INSERT INTO pays (id, org, camp, signup, amt, how, day, ref, uid, at) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO NOTHING', id, x.kid.camp, s, b.amt, b.how, b.day, line(b.ref, 120), x.u.id, x.t);
+  return json({ ok: true, fam: await family(x.q, s) });
+}
+async function switchPay(x) { if (!HOW.includes(x.b.how)) return bad('bad_request'); await x.q.run('UPDATE pays SET how = ?3 WHERE org = ?1 AND id = ?2', x.pay.id, x.b.how); return json({ ok: true }); }
+async function dropPay(x) { await x.q.run('DELETE FROM pays WHERE org = ?1 AND id = ?2', x.pay.id); return json({ ok: true, fam: await family(x.q, x.kid.signup) }); }
+
+/* ---------- spots: offer, yes, take back, take out, put back ---------- */
+/* what is pressed, from which state: [new state, change in spots taken, change in the line] */
+const MOVES = { offer: { wait: ['offer', 1, -1] }, yes: { offer: ['in', 0, 0] }, no: { offer: ['out', -1, 0] }, back: { offer: ['wait', -1, 1] }, out: { in: ['out', -1, 0], wait: ['out', 0, -1], offer: ['out', -1, 0] }, in: { out: ['in', 1, 0] }, wait: { out: ['wait', 0, 1] } };
+/* the child and the group's counts change together, and only if the child is still in the state the button was for. Going past
+   the limit breaks the group's CHECK, which undoes all of it. until: when an offer ends. live: the offer must still be open now */
+async function move(q, k, what, from, o = {}) {
+  const m = MOVES[what] && MOVES[what][from]; if (!m) return 'changed';
+  const still = " AND EXISTS (SELECT 1 FROM kids WHERE org = ?1 AND id = ?3 AND status = ?4 AND (?5 = 0 OR offer > ?5))", now = o.live || 0;
+  const st = [q.st('UPDATE cgroups SET cap = CASE WHEN ?8 = 1 AND taken + ?6 > cap THEN cap + 1 ELSE cap END, taken = taken + ?6, waiting = waiting + ?7 WHERE org = ?1 AND id = ?2' + still, k.grp, k.id, from, now, m[1], m[2], o.raise ? 1 : 0)];
+  /* a waiting child gets the sibling discount if a brother or sister already has a spot */
+  if (what === 'offer') st.push(q.st("UPDATE kids SET off = CASE WHEN EXISTS (SELECT 1 FROM kids b WHERE b.org = ?1 AND b.signup = ?4 AND b.id != ?2 AND b.status IN ('in', 'offer')) THEN MIN(price, ?3) ELSE 0 END WHERE org = ?1 AND id = ?2 AND status = 'wait'", k.id, o.sib || 0, k.signup));
+  st.push(q.st('UPDATE kids SET status = ?5, offer = ?6, why = ?7 WHERE org = ?1 AND id = ?2 AND status = ?3 AND (?4 = 0 OR offer > ?4)', k.id, from, now, m[0], o.until || null, m[0] === 'out' ? what : null));
+  try { const r = await q.batch(st); return r[r.length - 1].meta.changes ? 'ok' : 'changed'; } catch (e) { if (/CHECK/i.test(String(e && e.message))) return 'full'; throw e; }
+}
+/* offers nobody answered in time: back to their place in line. The old end time stays, so the organizer can see it was missed */
+const lapse = (q, t) => q.batch([
+  q.st("UPDATE cgroups SET taken = taken - (SELECT COUNT(*) FROM kids k WHERE k.org = ?1 AND k.grp = cgroups.id AND k.status = 'offer' AND k.offer <= ?2), waiting = waiting + (SELECT COUNT(*) FROM kids k WHERE k.org = ?1 AND k.grp = cgroups.id AND k.status = 'offer' AND k.offer <= ?2) WHERE org = ?1 AND id IN (SELECT grp FROM kids WHERE org = ?1 AND status = 'offer' AND offer <= ?2)", t),
+  q.st("UPDATE kids SET status = 'wait' WHERE org = ?1 AND status = 'offer' AND offer <= ?2", t)]);
+/* one more private link to this family's page. Only its hash is kept, so it is shown once */
+async function freshLink(x) { const t = rand(20); await x.q.run('INSERT INTO links (id, org, signup, at) VALUES (?2, ?1, ?3, ?4)', await sha('plink:' + t), x.kid.signup, x.t); return x.url.origin + '/p/' + t; }
+async function moveSpot(x) {
+  const { do: what, from } = x.b; if (!Object.hasOwn(MOVES, String(what)) || what === 'no') return bad('bad_request');
+  const o = { raise: x.b.raise === true }; if (what === 'offer') { await lapse(x.q, x.t); o.until = x.t + OFFER_HOURS * 3600000; const c = await x.q.first('SELECT d FROM camps WHERE org = ?1 AND id = ?2', x.kid.camp); o.sib = JSON.parse(c.d).sib || 0; }
+  const r = await move(x.q, x.kid, what, String(from), o); if (r !== 'ok') return bad(r, 409);
+  return json(Object.assign({ ok: true }, what === 'offer' ? { until: o.until, link: await freshLink(x) } : {}));
+}
+
+/* ---------- everything the Excel file needs. Nothing about health, not even that there is a note ---------- */
+async function exportCamp(x) {
+  const id = x.camp.row.id, c = x.camp.out, k = await x.q.all('SELECT id, signup, grp, first, last, dob, status, price, off, answers, seq FROM kids WHERE org = ?1 AND camp = ?2 ORDER BY last COLLATE NOCASE, first COLLATE NOCASE, id', id), s = await x.q.all('SELECT id, d, signed, created FROM signups WHERE org = ?1 AND camp = ?2 ORDER BY created', id), p = await x.q.all('SELECT * FROM pays WHERE org = ?1 AND camp = ?2 ORDER BY day, at', id), f = await families(x.q, k, id);
+  return json({ camp: { name: c.name, start: c.start, end: c.end, qs: c.qs.map(q => ({ id: q.id, label: q.label })), groups: c.groups.map(g => ({ id: g.id, name: g.name })) },
+    kids: k.map(r => ({ id: r.id, signup: r.signup, group: r.grp, first: r.first, last: r.last, dob: r.dob, status: r.status, price: r.price - r.off, answers: JSON.parse(r.answers), at: Math.floor(r.seq / 10) })),
+    families: s.map(r => { const d = JSON.parse(r.d), g = r.signed ? JSON.parse(r.signed) : null; return Object.assign({ id: r.id, parent: d.parent, ec: d.ec || null, pickup: d.pickup || '', at: r.created, signed: g ? { name: g.name, rel: g.rel, at: g.at } : null }, f[r.id] || { owed: 0, paid: 0 }); }),
+    pays: p.map(r => Object.assign({ signup: r.signup }, payOut(r))) });
+}
+
 /* ---------- people (health notes are only ever a yes or no here) ---------- */
-const kidOut = (k, club) => Object.assign({ id: k.id, camp: k.camp, group: k.grp, signup: k.signup, first: k.first, last: k.last, dob: k.dob, status: k.status, at: k.seq, health: !!k.hashn }, club.perms.pay ? { price: k.price, off: k.off } : {});
-const KID = "id, camp, grp, signup, first, last, dob, status, seq, price, off, hn IS NOT NULL AS hashn";
+const kidOut = (k, club) => Object.assign({ id: k.id, camp: k.camp, group: k.grp, signup: k.signup, first: k.first, last: k.last, dob: k.dob, status: k.status, at: k.seq, health: !!k.hashn }, k.status === 'offer' ? { until: k.offer } : k.status === 'wait' && k.offer ? { missed: true } : k.status === 'out' && k.why ? { why: k.why } : {}, club.perms.pay ? { price: k.price, off: k.off } : {});
+const KID = "id, camp, grp, signup, first, last, dob, status, seq, price, off, offer, why, hn IS NOT NULL AS hashn";
 async function listPeople(x) {
   const camp = x.url.searchParams.get('camp') || '';
   const k = camp ? await x.q.all('SELECT ' + KID + ' FROM kids WHERE org = ?1 AND camp = ?2 ORDER BY first COLLATE NOCASE, last COLLATE NOCASE, id', camp) : await x.q.all('SELECT ' + KID + ' FROM kids WHERE org = ?1 ORDER BY first COLLATE NOCASE, last COLLATE NOCASE, id LIMIT 5000');
-  return json({ people: k.map(r => kidOut(r, x.club)) });
+  /* the parent's name, because an e-transfer comes from them. No phone or email in the list */
+  const by = {}; (camp ? await x.q.all("SELECT id, d ->> '$.parent.name' AS n FROM signups WHERE org = ?1 AND camp = ?2", camp) : await x.q.all("SELECT id, d ->> '$.parent.name' AS n FROM signups WHERE org = ?1")).forEach(r => { by[r.id] = r.n; });
+  const out = { people: k.map(r => Object.assign(kidOut(r, x.club), { by: by[r.signup] || '' })) }; if (x.club.perms.pay) out.fams = await families(x.q, k, camp);
+  if (camp) out.open = Object.fromEntries((await x.q.all('SELECT id, cap - taken AS n FROM cgroups WHERE org = ?1 AND camp = ?2', camp)).map(g => [g.id, g.n]));   // spots free in each group
+  return json(out);
 }
 async function onePerson(x) {
   const k = x.kid, s = await x.q.first('SELECT * FROM signups WHERE org = ?1 AND id = ?2', k.signup), sib = await x.q.all('SELECT ' + KID + ' FROM kids WHERE org = ?1 AND signup = ?2 ORDER BY seq', k.signup), w = s.waiver ? await x.q.first('SELECT body FROM waivers WHERE org = ?1 AND id = ?2', s.waiver) : null, d = JSON.parse(s.d);
   const c = await getCamp(x.q, k.camp), pos = k.status === 'wait' ? (await x.q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1 : null;
-  return json(Object.assign({ person: Object.assign(kidOut(Object.assign({ hashn: k.hn != null }, k), x.club), { pos, answers: JSON.parse(k.answers) }), parent: d.parent, ec: d.ec, pickup: d.pickup, qs: c.out.qs, family: sib.filter(r => r.id !== k.id).map(r => kidOut(r, x.club)), signed: s.signed ? Object.assign(JSON.parse(s.signed), { text: w ? w.body : '' }) : null }, x.club.perms.pay ? { owed: owedOf(sib) } : {}));
+  const money = x.club.perms.pay ? { owed: owedOf(sib), pays: (await x.q.all('SELECT * FROM pays WHERE org = ?1 AND signup = ?2 ORDER BY day, at', k.signup)).map(payOut) } : {};
+  return json(Object.assign({ person: Object.assign(kidOut(Object.assign({ hashn: k.hn != null }, k), x.club), { pos, answers: JSON.parse(k.answers) }), parent: d.parent, ec: d.ec, pickup: d.pickup, qs: c.out.qs, family: sib.filter(r => r.id !== k.id).map(r => kidOut(r, x.club)), signed: s.signed ? Object.assign(JSON.parse(s.signed), { text: w ? w.body : '' }) : null }, money));
 }
 async function openHealth(x) {
   if (!x.kid.hn) return json({ allergies: '', health: '' });
@@ -379,10 +471,10 @@ const owedOf = kids => kids.reduce((n, k) => n + (k.status === 'in' ? k.price - 
 
 /* ---------- backup and restore ---------- */
 async function backup(x) {
-  const q = x.q, [c, g, w, s, k] = [await q.all('SELECT * FROM camps WHERE org = ?1'), await q.all('SELECT * FROM cgroups WHERE org = ?1 ORDER BY sort, id'), await q.all('SELECT * FROM waivers WHERE org = ?1'), await q.all('SELECT * FROM signups WHERE org = ?1 ORDER BY created'), await q.all('SELECT id, camp, signup, grp, first, last, dob, status, price, off, answers, seq FROM kids WHERE org = ?1 ORDER BY seq')];
+  const q = x.q, [c, g, w, s, k, p] = [await q.all('SELECT * FROM camps WHERE org = ?1'), await q.all('SELECT * FROM cgroups WHERE org = ?1 ORDER BY sort, id'), await q.all('SELECT * FROM waivers WHERE org = ?1'), await q.all('SELECT * FROM signups WHERE org = ?1 ORDER BY created'), await q.all('SELECT id, camp, signup, grp, first, last, dob, status, price, off, answers, seq FROM kids WHERE org = ?1 ORDER BY seq'), await q.all('SELECT * FROM pays WHERE org = ?1 ORDER BY at')];
   return json({ app: APP_KIND, v: 1, at: x.t, club: { name: x.club.name, color: x.club.color }, note: 'Health notes are left out on purpose.',
     camps: c.map(r => ({ name: r.name, start: r.start, end: r.fin, d: JSON.parse(r.d), waiver: r.waiver, waivers: w.filter(y => y.camp === r.id).map(y => ({ id: y.id, text: y.body, at: y.at })), groups: g.filter(y => y.camp === r.id).map(y => Object.assign({ id: y.id, price: y.price, cap: y.cap }, JSON.parse(y.d))),
-      signups: s.filter(y => y.camp === r.id).map(y => ({ id: y.id, d: JSON.parse(y.d), waiver: y.waiver, signed: y.signed ? JSON.parse(y.signed) : null, at: y.created })), kids: k.filter(y => y.camp === r.id).map(y => ({ signup: y.signup, group: y.grp, first: y.first, last: y.last, dob: y.dob, status: y.status, price: y.price, off: y.off, answers: JSON.parse(y.answers), at: y.seq })) })) });
+      signups: s.filter(y => y.camp === r.id).map(y => ({ id: y.id, d: JSON.parse(y.d), waiver: y.waiver, signed: y.signed ? JSON.parse(y.signed) : null, at: y.created })), kids: k.filter(y => y.camp === r.id).map(y => ({ signup: y.signup, group: y.grp, first: y.first, last: y.last, dob: y.dob, status: y.status === 'offer' ? 'wait' : y.status, price: y.price, off: y.off, answers: JSON.parse(y.answers), at: y.seq })), pays: p.filter(y => y.camp === r.id).map(y => ({ signup: y.signup, amt: y.amt, how: y.how, day: y.day, ref: y.ref, at: y.at })) })) });
 }
 /* a backup always comes back as new draft camps beside the ones there; every value is checked again, because a file can be edited */
 async function restore(x) {
@@ -392,11 +484,12 @@ async function restore(x) {
   for (const c of b.camps) {
     if (!isObj(c) || typeof c.name !== 'string') return no();
     const r = campFields(Object.assign({}, isObj(c.d) ? c.d : {}, { name: c.name, start: c.start, end: c.end })); if (r.fields) return no();
-    const id = newId('c'), wid = {}, gid = {}, sid = {}, S = [], K = [], n = {};
+    const id = newId('c'), wid = {}, gid = {}, sid = {}, S = [], K = [], P = [], n = {};
     arr(c.waivers).forEach(w => { wid[w.id] = newId('w'); });
     const groups = arr(c.groups).slice(0, MAX_GROUPS).map(g => { const f = groupFields(g); if (f.fields) return null; f.id = gid[g.id] = newId('g'); n[f.id] = { in: 0, wait: 0 }; return f; }); if (groups.includes(null)) return no();
     for (const s of arr(c.signups)) { const d = contactFields(isObj(s.d) ? s.d : {}, {}).d; sid[s.id] = newId('s'); const g = isObj(s.signed) ? { name: line(s.signed.name, 80), rel: line(s.signed.rel, 40), at: Number(s.signed.at) || 0, kids: arr1(s.signed.kids), strokes: strokes(s.signed.strokes) || [], typed: s.signed.typed === true, restored: true } : null; S.push([sid[s.id], 'r' + rand(32), JSON.stringify(d), wid[s.waiver] || null, g ? JSON.stringify(g) : null, Number(s.at) || x.t]); }
     for (const k of arr(c.kids)) { const g = gid[k.group], s = sid[k.signup], stt = k.status === 'in' || k.status === 'wait' ? k.status : 'out'; if (!g || !s || !isDay19(k.dob) || !cents(k.price) || !cents(k.off)) return no(); if (stt !== 'out') n[g][stt]++; K.push([newId('k'), s, g, line(k.first, 40), line(k.last, 60), k.dob, stt, k.price, k.off, JSON.stringify(isObj(k.answers) ? Object.fromEntries(Object.entries(k.answers).slice(0, MAX_QUESTIONS).map(([a, v]) => [line(a, 12), line(v, 300)])) : {}), Number(k.at) || x.t]); }
+    for (const y of arr(c.pays)) { if (!sid[y.signup] || !Number.isInteger(y.amt) || !y.amt || Math.abs(y.amt) > 1000000 || Object.keys(payFields(y)).length) return no(); P.push([newId('p'), sid[y.signup], y.amt, y.how, y.day, line(y.ref, 120), Number(y.at) || x.t]); }
     people += K.length;
     st.push(newCampSt(x.q, id, r.c, r.d, x.t, wid[c.waiver]));
     /* lists go in as one JSON value each, so a big camp is a handful of statements */
@@ -404,6 +497,7 @@ async function restore(x) {
     groups.forEach((g, i) => { g.cap = Math.max(g.cap, n[g.id].in); st.push(newGroupSt(x.q, g.id, id, g, i, n[g.id].in, n[g.id].wait)); });
     if (S.length) st.push(x.q.st('INSERT INTO signups (id, org, camp, th, d, waiver, signed, created) SELECT value->>0, ?1, ?2, value->>1, value->>2, value->>3, value->>4, value->>5 FROM json_each(?3)', id, JSON.stringify(S)));
     if (K.length) st.push(x.q.st('INSERT INTO kids (id, org, camp, signup, grp, first, last, dob, status, price, off, answers, seq) SELECT value->>0, ?1, ?2, value->>1, value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8, value->>9, value->>10 FROM json_each(?3)', id, JSON.stringify(K)));
+    if (P.length) st.push(x.q.st('INSERT INTO pays (id, org, camp, signup, amt, how, day, ref, uid, at) SELECT value->>0, ?1, ?2, value->>1, value->>2, value->>3, value->>4, value->>5, ?4, value->>6 FROM json_each(?3)', id, JSON.stringify(P), x.u.id));
   }
   await x.q.batch(st); return json({ ok: true, camps: b.camps.length, people });
 }
@@ -438,6 +532,7 @@ async function publicApi(request, env, path) {
     return request.method === 'POST' ? signUp(request, env, c) : gone();
   }
   m = /^p\/([a-f0-9]{40})$/.exec(path); if (m && request.method === 'GET') return parentStatus(request, env, m[1]);
+  m = /^p\/([a-f0-9]{40})\/offer$/.exec(path); if (m && request.method === 'POST') return answerOffer(request, env, m[1]);
   return gone();
 }
 async function signUp(request, env, { q, camp, o }) {
@@ -483,13 +578,22 @@ async function signUp(request, env, { q, camp, o }) {
   }
   return json({ ok: true, token });
 }
+const byLink = async (env, token) => sys(env, 'find sign up by link', 'SELECT id, org, camp FROM signups WHERE th = ?1 UNION SELECT s.id, s.org, s.camp FROM links l JOIN signups s ON s.id = l.signup WHERE l.id = ?1', await sha('plink:' + token)).first();
+/* the parent's yes or no to an offered spot. It takes a tap: mail scanners open links by themselves */
+async function answerOffer(request, env, token) {
+  if (!(await allow(env, 'ps:' + ip(request), 300, 600000))) return bad('slow_down', 429); const { b, err } = await body(request, 2000); if (err) return err;
+  const r = await byLink(env, token); if (!r) return gone(); if (typeof b.yes !== 'boolean') return bad('bad_request');
+  const q = scoped(env, r.org), get = () => q.first('SELECT * FROM kids WHERE org = ?1 AND signup = ?2 AND id = ?3', r.id, String(b.kid)), k = await get(); if (!k) return gone();
+  if (k.status === 'offer' && (await move(q, k, b.yes ? 'yes' : 'no', 'offer', { live: nowMs(env) })) === 'ok') return json({ ok: true });
+  const now = await get(); return now && (b.yes ? now.status === 'in' : now.status === 'out') ? json({ ok: true }) : bad('offer_over', 409);   // a second tap gets the same answer
+}
 async function parentStatus(request, env, token) {
   if (!(await allow(env, 'ps:' + ip(request), 300, 600000))) return bad('slow_down', 429);
-  const r = await sys(env, 'find sign up by link', 'SELECT id, org, camp FROM signups WHERE th = ?1', await sha('plink:' + token)).first(); if (!r) return gone();
+  const r = await byLink(env, token); if (!r) return gone();
   const q = scoped(env, r.org), camp = await getCamp(q, r.camp), o = await env.DB.prepare('SELECT id, name, color, logov, payto FROM orgs WHERE id = ?1').bind(r.org).first(), s = await q.first('SELECT * FROM signups WHERE org = ?1 AND id = ?2', r.id), kids = await q.all('SELECT * FROM kids WHERE org = ?1 AND signup = ?2 ORDER BY seq', r.id);
-  const c = camp.out, out = []; for (const k of kids) out.push({ first: k.first, last: k.last, group: k.grp, status: k.status, price: k.price - k.off, pos: k.status === 'wait' ? (await q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1 : null });
+  const c = camp.out, out = []; for (const k of kids) { if (k.status === 'offer' && k.offer <= nowMs(env)) k.status = 'wait'; out.push({ first: k.first, last: k.last, group: k.grp, status: k.status, price: k.price - k.off, id: k.status === 'offer' ? k.id : undefined, until: k.status === 'offer' ? k.offer : undefined, pos: k.status === 'wait' ? (await q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1 : null }); }
   const p = publicCamp(c, o); p.camp.waiver = null; const g = s.signed ? JSON.parse(s.signed) : null;
-  return json(Object.assign(p, { kids: out, owed: owedOf(kids), pay: { to: c.etransfer ? o.payto : '', cash: c.cash, by: c.payBy, note: c.payNote }, email: JSON.parse(s.d).parent.email, signed: g ? { name: g.name, at: g.at } : null }));
+  return json(Object.assign(p, { kids: out, owed: owedOf(kids), paid: (await family(q, r.id)).paid, pay: { to: c.etransfer ? o.payto : '', cash: c.cash, by: c.payBy, note: c.payNote }, email: JSON.parse(s.d).parent.email, signed: g ? { name: g.name, at: g.at } : null }));
 }
 
 /* ---------- the app files from D1 ---------- */
@@ -527,11 +631,12 @@ async function adminInstall(request, env) {
   return res('Installed ' + b.build, 'text/plain');
 }
 
-/* every 5 minutes: old health notes, old codes, unused sign-ins and rate-limit counters go */
+/* every 5 minutes: offers that ran out go back in line; old health notes, old codes, unused sign-ins and rate-limit counters go */
 async function cleanUp(env) {
   const t = nowMs(env), cut = new Date(t - (HEALTH_DAYS + 1) * DAY).toISOString().slice(0, 10);
   await env.DB.batch([sys(env, 'clean up', 'UPDATE kids SET hn = NULL WHERE hn IS NOT NULL AND camp IN (SELECT id FROM camps WHERE fin < ?1)', cut),
     env.DB.prepare('DELETE FROM logins WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM rl WHERE w < ?1').bind(t - DAY), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(t - SESSION_DAYS * DAY)]);
+  const o = await sys(env, 'offers that ran out', "SELECT DISTINCT org FROM kids WHERE status = 'offer' AND offer <= ?1", t).all(); for (const r of o.results || []) await lapse(scoped(env, r.org), t);
 }
 
 async function route(request, env) {

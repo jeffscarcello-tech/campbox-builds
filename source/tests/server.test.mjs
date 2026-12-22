@@ -162,10 +162,10 @@ await part('health notes', async () => {
 await part('two organizers', async () => {
   const s = await startSite(), a = await club(s, 'a@example.com', 'Club A'), b = await club(s, 'b@example.com', 'Club B');
   const ca = await openCamp(a, { name: 'Zebra Secret Camp' }), cb = await openCamp(b); await signUp(s, ca, form(ca, [{ first: 'Zebrakid', allergies: 'zebra' }]));
-  const kid = (await a.api('GET', 'people')).people[0], before = JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog'].map(t => s.DB._db.prepare('SELECT * FROM ' + t).all()));
+  const kid = (await a.api('GET', 'people')).people[0], pay = (await a.api('POST', 'people/' + kid.id + '/paid', { how: 'cash', day: day(0) })).pay, before = JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog', 'pays', 'links'].map(t => s.DB._db.prepare('SELECT * FROM ' + t).all()));
   /* every organizer route in the source, tried by B with A's ids: through A's club, and through B's own club */
-  const routes = [...SRC.matchAll(/^\s*\['(GET|POST|PUT|DELETE)', '([^']+)', '(any|owner|health)'/gm)].map(m => [m[1], m[2]]); ok(routes.length >= 17, 'found the route list', routes.length);
-  const body = { name: ca.name, start: day(1), end: day(2), cap: 5, price: 0, text: 'x', status: 'closed', desc: 'hacked' }, fill = (p, camp, g, k) => p.replace(':camp', camp).replace(':group', g).replace(':kid', k);
+  const routes = [...SRC.matchAll(/^\s*\['(GET|POST|PUT|DELETE)', '([^']+)', '(any|owner|health|pay)'/gm)].map(m => [m[1], m[2]]); ok(routes.length >= 22, 'found the route list', routes.length);
+  const body = { name: ca.name, start: day(1), end: day(2), cap: 5, price: 0, text: 'x', status: 'closed', desc: 'hacked', how: 'cash', day: day(0), amt: 1, once: hex(16), do: 'out', from: 'in' }, fill = (p, camp, g, k) => p.replace(':camp', camp).replace(':group', g).replace(':kid', k).replace(':pay', k === kid.id ? pay.id : 'p0000000000000000');
   const fake = (m, p) => call(s, m, '/api/o/o0000000000000000/' + p, m === 'GET' ? undefined : body, b.token);
   for (const [m, p] of routes) {
     const real = fill(p, ca.id, ca.groups[0].id, kid.id), none = fill(p, 'c0000000000000000', 'g0000000000000000', 'k0000000000000000');
@@ -179,10 +179,99 @@ await part('two organizers', async () => {
   const mix = await signUp(s, cb, form(cb, [{ group: ca.groups[0].id }])); ok(mix.error === 'check', 'a sign-up cannot use another camp\'s group', mix);
   const mw = await signUp(s, cb, form(cb, [{}], { waiver: ca.waiver.id })); ok(mw.error === 'waiver_changed' && !/zebra/i.test(mw._text), 'or another camp\'s waiver');
   s.DB._db.prepare('DELETE FROM signups WHERE org = ?').run(b.org.id);
-  ok(JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog'].map(t => s.DB._db.prepare('SELECT * FROM ' + t + (t === 'orgs' ? ' WHERE id' : ' WHERE org') + ' = ?').all(a.org.id))) === JSON.stringify(JSON.parse(before).map(rows => rows.filter(r => (r.org || r.id) === a.org.id))), 'nothing of A\'s changed');
+  ok(JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog', 'pays', 'links'].map(t => s.DB._db.prepare('SELECT * FROM ' + t + (t === 'orgs' ? ' WHERE id' : ' WHERE org') + ' = ?').all(a.org.id))) === JSON.stringify(JSON.parse(before).map(rows => rows.filter(r => (r.org || r.id) === a.org.id))), 'nothing of A\'s changed');
   /* the source: organizer tables are only reached through scoped() or the short list of named exceptions */
-  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
-  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['clean up', 'find camp by link', 'find sign up by link']), 'the exceptions are the three we know', sys);
+  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog|pays|links)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
+  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['clean up', 'find camp by link', 'find sign up by link', 'offers that ran out']), 'the exceptions are the four we know', sys);
+  await s.close();
+});
+
+/* the counts on a group must always match the kids in it */
+const counted = s => s.DB._db.prepare("SELECT g.id, g.taken, g.waiting, g.cap, (SELECT COUNT(*) FROM kids WHERE grp = g.id AND status IN ('in','offer')) AS t, (SELECT COUNT(*) FROM kids WHERE grp = g.id AND status = 'wait') AS w FROM cgroups g").all().every(g => g.taken === g.t && g.waiting === g.w && g.taken <= g.cap);
+
+await part('payments', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, { sib: 1500 }, [{ name: 'G', cap: 9, price: 10000 }]);
+  const su = await signUp(s, camp, form(camp, [{}, { first: 'Blake' }])); await signUp(s, camp, form(camp, [{ first: 'Casey' }], { parent: { name: 'Jo Example', email: 'jo@example.com', phone: '204 555 0111' } }));
+  const list = async () => c.api('GET', 'people?camp=' + camp.id), l0 = await list(), av = l0.people.find(p => p.first === 'Avery'), bl = l0.people.find(p => p.first === 'Blake'), ca = l0.people.find(p => p.first === 'Casey');
+  ok(l0.fams[av.signup].owed === 18500 && l0.fams[av.signup].paid === 0 && ca.by === 'Jo Example', 'the list has each family\'s total and the parent\'s name', l0);
+  ok(!/@|555/.test(l0._text), 'and no phone numbers or emails', l0._text);
+  /* two phones, three taps, one payment */
+  const r = await Promise.all([1, 2, 3].map(() => c.api('POST', 'people/' + av.id + '/paid', { how: 'etransfer', day: day(0) }))); ok(r.every(x => x.ok) && r.filter(x => x.pay).length === 1 && r.find(x => x.pay).pay.amt === 18500, 'three taps at once record one payment for the family', r.map(x => x._text));
+  const l1 = await list(); ok(l1.fams[bl.signup].paid === 18500 && l1.fams[ca.signup].paid === 0, 'brothers and sisters are paid together, others are not', l1.fams);
+  const pid = r.find(x => x.pay).pay.id; const st = await call(s, 'GET', '/api/p/' + su.token); ok(st.owed === 18500 && st.paid === 18500, 'the parent sees it', st);
+  ok((await c.api('POST', 'people/' + av.id + '/pays/' + pid, { how: 'cash' })).ok && (await c.api('GET', 'people/' + av.id)).pays[0].how === 'cash', 'e-transfer can be switched to cash');
+  ok((await c.api('DELETE', 'people/' + ca.id + '/pays/' + pid)).error === 'not_found', 'a payment is only reached through its own family');
+  ok((await c.api('DELETE', 'people/' + bl.id + '/pays/' + pid)).ok && (await list()).fams[av.signup].paid === 0, 'Undo takes it away'); ok((await c.api('DELETE', 'people/' + bl.id + '/pays/' + pid)).error === 'not_found', 'only once');
+  /* parts */
+  const once = hex(16), p1 = await c.api('POST', 'people/' + av.id + '/pays', { once, amt: 5000, how: 'cash', day: day(-1), ref: 'Envelope' }), p2 = await c.api('POST', 'people/' + av.id + '/pays', { once, amt: 5000, how: 'cash', day: day(-1), ref: 'Envelope' });
+  ok(p1.ok && p2.ok && (await list()).fams[av.signup].paid === 5000, 'the same part payment sent twice counts once', [p1, p2]);
+  const rest = await c.api('POST', 'people/' + av.id + '/paid', { how: 'etransfer', day: day(0) }); ok(rest.pay.amt === 13500, 'mark paid adds only what is left', rest);
+  for (const [b, k] of [[{ amt: 0 }, 'amt'], [{ amt: 12.5 }, 'amt'], [{ amt: 2000000 }, 'amt'], [{ amt: 100, how: 'bitcoin' }, 'how'], [{ amt: 100, day: '2026-02-31' }, 'day'], [{ amt: '5' }, 'amt']]) { const x = await c.api('POST', 'people/' + av.id + '/pays', Object.assign({ once: hex(16), how: 'cash', day: day(0) }, b)); ok(x.error === 'check' && x.fields[k], 'a bad ' + k + ' is refused', x); }
+  ok((await c.api('POST', 'people/' + av.id + '/pays', { once: 'x', amt: 100, how: 'cash', day: day(0) })).error === 'bad_request', 'a payment needs its one-time id');
+  const back = await c.api('POST', 'people/' + av.id + '/pays', { once: hex(16), amt: -8500, how: 'cash', day: day(0) }); ok(back.ok && (await list()).fams[av.signup].paid === 10000, 'a refund is a payment the other way', back);
+  /* helpers */
+  const hp = await signIn(s, 'helper@example.com'), as = (m, p, b) => call(s, m, c.base + p, b, hp.token), perm = o => { s.DB._db.prepare('DELETE FROM members WHERE uid = ?').run(hp.user.id); s.DB._db.prepare("INSERT INTO members (org, uid, role, perms, added) VALUES (?, ?, 'helper', ?, 1)").run(c.org.id, hp.user.id, JSON.stringify(o)); };
+  perm({ checkin: true }); const hl = await as('GET', 'people'), hd = await as('GET', 'people/' + av.id); ok(!/"fams"|"pays"|"owed"|"price"/.test(hl._text + hd._text) && (await as('POST', 'people/' + av.id + '/paid', { how: 'cash', day: day(0) })).error === 'not_allowed', 'a helper without the payments permission sees and changes no money', hd);
+  for (const [m, p, b] of [['POST', 'people/' + av.id + '/spot', { do: 'out', from: 'in' }], ['GET', 'camps/' + camp.id + '/export']]) ok((await as(m, p, b)).error === 'not_allowed', 'nor ' + p.replace(/[a-f0-9]{16}/, 'id'));
+  perm({ pay: true }); ok((await as('POST', 'people/' + ca.id + '/paid', { how: 'cash', day: day(0) })).pay.amt === 10000 && (await as('GET', 'people/' + ca.id + '/health')).error === 'not_allowed', 'with it, they can mark paid and still open no health notes');
+  ok((await as('POST', 'people/' + ca.id + '/spot', { do: 'out', from: 'in' })).error === 'not_allowed', 'and can take nobody out');
+  /* a free camp owes nothing */
+  const fr = await openCamp(c, {}, [{ name: 'F', cap: 5, price: 0 }]); await signUp(s, fr, form(fr, [{ first: 'Free' }])); const fk = (await c.api('GET', 'people?camp=' + fr.id)).people[0]; const fp = await c.api('POST', 'people/' + fk.id + '/paid', { how: 'cash', day: day(0) }); ok(fp.ok && !fp.pay && s.DB._db.prepare('SELECT COUNT(*) n FROM pays WHERE camp = ?').get(fr.id).n === 0, 'nothing is recorded when nothing is owed', fp);
+  await c.api('POST', 'camps/' + camp.id + '/delete', { name: camp.name }); ok(s.DB._db.prepare('SELECT COUNT(*) n FROM pays').get().n === 0, 'deleting the camp deletes its payments');
+  await s.close();
+});
+
+await part('waitlist offers', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, { sib: 1500 }, [{ name: 'G', cap: 2, price: 10000 }]), g = camp.groups[0], H = 3600000;
+  const a = await signUp(s, camp, form(camp, [{}])), b = await signUp(s, camp, form(camp, [{ first: 'Blake' }])), w1 = await signUp(s, camp, form(camp, [{ first: 'Wendy', wait: true }])), w2 = await signUp(s, camp, form(camp, [{ first: 'Willa', wait: true }]));
+  const who = async n => (await c.api('GET', 'people?camp=' + camp.id)).people.find(p => p.first === n), ids = {}; for (const n of ['Avery', 'Blake', 'Wendy', 'Willa']) ids[n] = (await who(n)).id;
+  const spot = (n, d, from, more) => c.api('POST', 'people/' + ids[n] + '/spot', Object.assign({ do: d, from }, more)), group = async () => (await c.api('GET', 'camps/' + camp.id)).camp.groups[0], tok = r => r.link.split('/p/')[1], answer = (t, id, yes) => call(s, 'POST', '/api/p/' + t + '/offer', { kid: id, yes });
+  const full = await spot('Wendy', 'offer', 'wait'); ok(full.error === 'full' && (await who('Wendy')).status === 'wait', 'no spot to offer in a full group', full);
+  ok((await spot('Avery', 'dance', 'in')).error === 'bad_request' && (await spot('Avery', 'yes', 'wait')).error === 'changed', 'only real moves, and only from the state on screen');
+  ok((await spot('Avery', 'out', 'in')).ok && (await who('Avery')).status === 'out' && (await group()).taken === 1 && counted(s), 'taken out, and the spot is free');
+  const of = await spot('Wendy', 'offer', 'wait'); ok(of.ok && /\/p\/[a-f0-9]{40}$/.test(of.link) && of.until > Date.now() + 47 * H && (await who('Wendy')).status === 'offer' && (await group()).taken === 2 && (await group()).waiting === 1 && counted(s), 'an offered spot counts as taken', of);
+  ok(!JSON.stringify(s.DB._db.prepare('SELECT * FROM links').all()).includes(tok(of)), 'the link is stored only as a hash');
+  ok((await signUp(s, camp, form(camp, [{ first: 'Jumper' }]))).error === 'full', 'nobody can take it meanwhile'); ok((await spot('Willa', 'offer', 'wait')).error === 'full', 'and it can\'t be offered twice');
+  /* opening the link accepts nothing */
+  const seen = await call(s, 'GET', '/api/p/' + tok(of)); await call(s, 'GET', '/api/p/' + tok(of) + '/offer'); ok(seen.kids[0].status === 'offer' && seen.kids[0].id === ids.Wendy && seen.kids[0].until && seen.owed === 0 && (await who('Wendy')).status === 'offer', 'opening the link shows the offer and accepts nothing', seen);
+  ok(!/555/.test(seen._text), 'and holds no phone number');
+  ok((await answer(tok(of), ids.Willa, true)).error === 'not_found' && (await answer(a.token, ids.Wendy, true)).error === 'not_found' && (await answer(hex(20), ids.Wendy, true)).error === 'not_found', 'a link answers only for its own family');
+  const yes = await Promise.all([1, 2, 3].map(() => answer(tok(of), ids.Wendy, true))); ok(yes.every(x => x.ok) && (await who('Wendy')).status === 'in' && counted(s), 'yes, tapped three times, is one yes', yes.map(x => x._text)); ok((await call(s, 'GET', '/api/p/' + w1.token)).owed === 10000, 'and now the price is owed, on the first link too');
+  /* no */
+  await spot('Blake', 'out', 'in'); const o2 = await spot('Willa', 'offer', 'wait'); ok((await answer(tok(o2), ids.Willa, false)).ok && (await who('Willa')).status === 'out' && (await who('Willa')).why === 'no' && (await group()).taken === 1 && counted(s), 'no frees the spot'); ok((await answer(tok(o2), ids.Willa, true)).error === 'offer_over', 'and can\'t be turned into a yes later');
+  /* 48 hours */
+  ok((await spot('Willa', 'wait', 'out')).ok && counted(s), 'back on the waitlist'); const o3 = await spot('Willa', 'offer', 'wait'); s.env.NOW = () => Date.now() + 47 * H; await s.cron(); ok((await who('Willa')).status === 'offer', 'after 47 hours the offer stands');
+  s.env.NOW = () => Date.now() + 48.1 * H; ok((await answer(tok(o3), ids.Willa, true)).error === 'offer_over' && counted(s), 'after 48 hours a yes is too late, even before the timer runs'); const lp = (await call(s, 'GET', '/api/p/' + tok(o3))).kids[0]; ok(lp.status === 'wait' && lp.pos === 1 && !lp.id, 'and the page shows their place in line again', lp); await s.cron(); const late = await who('Willa'); ok(late.status === 'wait' && late.missed === true && (await group()).taken === 1 && (await group()).waiting === 1 && counted(s), 'and the child goes back in line, marked', late); delete s.env.NOW;
+  /* a yes and a take-back at the same moment, many times */
+  for (let i = 0; i < 12; i++) { const o = await spot('Willa', 'offer', 'wait'); const [y, t] = await Promise.all(i % 2 ? [answer(tok(o), ids.Willa, true), spot('Willa', 'back', 'offer')] : [spot('Willa', 'back', 'offer'), answer(tok(o), ids.Willa, true)].reverse()); const now = (await who('Willa')).status; ok((now === 'in' ? y.ok && t.error === 'changed' : now === 'wait' && t.ok && y.error === 'offer_over') && counted(s), 'yes against take back: one wins', [now, y, t]); if (now === 'in') { await spot('Willa', 'out', 'in'); await spot('Willa', 'wait', 'out'); } }
+  /* the organizer answers for them, raises the limit, puts back */
+  await spot('Willa', 'offer', 'wait'); ok((await spot('Willa', 'yes', 'offer')).ok && (await who('Willa')).status === 'in' && counted(s), 'the organizer can say yes for a parent');
+  const pb = await spot('Blake', 'in', 'out'); ok(pb.error === 'full', 'no room to put someone back', pb); const up = await spot('Blake', 'in', 'out', { raise: true }); ok(up.ok && (await group()).cap === 3 && (await group()).taken === 3 && counted(s), 'unless the organizer raises the limit by one', up);
+  await c.api('PUT', 'camps/' + camp.id + '/groups/' + g.id, { name: 'G', cap: 4, price: 10000 }); ok((await spot('Avery', 'in', 'out', { raise: true })).ok && (await group()).cap === 4, 'which it does only when it has to');
+  /* a waiting brother or sister gets the discount once they are in */
+  const fam = await signUp(s, camp, form(camp, [{ first: 'Zed', wait: true }])), two = await openCamp(c, { sib: 1500 }, [{ name: 'A', cap: 5, price: 10000 }, { name: 'B', cap: 1, price: 10000 }]); await signUp(s, two, form(two, [{ first: 'Full', group: two.groups[1].id }]));
+  const m = await signUp(s, two, form(two, [{ first: 'Sib1' }, { first: 'Sib2', group: two.groups[1].id, wait: true }])), sb = (await c.api('GET', 'people?camp=' + two.id)).people.find(p => p.first === 'Sib2'); const so = await c.api('POST', 'people/' + sb.id + '/spot', { do: 'offer', from: 'wait', raise: true }); await answer(tok(so), sb.id, true); ok((await call(s, 'GET', '/api/p/' + m.token)).owed === 18500 && counted(s), 'the sibling discount counts once the waiting child is in');
+  /* many people, many moves at once: the counts still match */
+  const cr = await openCamp(c, {}, [{ name: 'C', cap: 5, price: 0 }]); await Promise.all(Array.from({ length: 5 }, (_, i) => signUp(s, cr, form(cr, [{ first: 'I' + i }])))); await Promise.all(Array.from({ length: 6 }, (_, i) => signUp(s, cr, form(cr, [{ first: 'W' + i, wait: true }]))));
+  const all = (await c.api('GET', 'people?camp=' + cr.id)).people; await Promise.all(all.map(p => c.api('POST', 'people/' + p.id + '/spot', p.status === 'in' ? { do: 'out', from: 'in' } : { do: 'offer', from: 'wait' }))); await Promise.all(all.map(p => c.api('POST', 'people/' + p.id + '/spot', { do: 'offer', from: 'wait' }))); ok(counted(s) && (await c.api('GET', 'camps/' + cr.id)).camp.groups[0].taken === 5, 'a rush of moves keeps the counts right');
+  await s.close();
+});
+
+await part('older database', async () => {
+  /* the test site already has tables from stage 1: they get the new columns, and keep their rows */
+  const s = await startSite(), old = s.DB._db; old.exec("CREATE TABLE kids (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL, signup TEXT NOT NULL, grp TEXT NOT NULL, first TEXT NOT NULL, last TEXT NOT NULL, dob TEXT NOT NULL, status TEXT NOT NULL, price INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, answers TEXT NOT NULL, hn TEXT, seq INTEGER NOT NULL); INSERT INTO kids VALUES ('k1','o1','c1','s1','g1','Old','Row','2016-01-01','in',1,0,'{}',NULL,1)");
+  const r = await Promise.all([1, 2, 3].map(() => call(s, 'GET', '/api/health'))); ok(r.every(x => x.loader), 'it starts, even when asked three times at once', r); const row = old.prepare('SELECT * FROM kids').get(); ok(row.first === 'Old' && row.offer === null && row.why === null, 'the new columns are there and the row is kept', row);
+  await s.close();
+});
+
+await part('excel rows and backup of payments', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, {}, [{ name: 'G', cap: 3, price: 10000 }]); await signUp(s, camp, form(camp, [{ first: '=1+1', allergies: 'zebra' }, { first: 'Blake' }])); await signUp(s, camp, form(camp, [{ first: 'Waits', wait: true }]));
+  const p = (await c.api('GET', 'people')).people, k = p.find(x => x.first === 'Blake'), w = p.find(x => x.first === 'Waits'); await c.api('POST', 'people/' + k.id + '/pays', { once: hex(16), amt: 5000, how: 'cash', day: day(0), ref: 'Envelope' });
+  const e = await c.api('GET', 'camps/' + camp.id + '/export'); ok(e.kids.length === 3 && e.families.length === 2 && e.pays.length === 1 && e.families[0].parent.email === 'robin@example.com' && e.families.find(f => f.id === k.signup).paid === 5000, 'everything Excel needs', e); ok(!/zebra|health|v1\./i.test(e._text), 'and nothing about health, not even that there is a note', e._text.match(/.{20}(zebra|health|v1\.).{20}/i));
+  await c.api('PUT', 'camps/' + camp.id + '/groups/' + camp.groups[0].id, { name: 'G', cap: 4, price: 10000 }); const wo = await c.api('POST', 'people/' + w.id + '/spot', { do: 'offer', from: 'wait' }); ok(wo.ok, 'offered', wo);
+  const b = await c.api('GET', 'backup'); ok(!/zebra|[a-f0-9]{64}/.test(b._text), 'the backup still has no health notes or link keys'); const o = await club(s, 'other@example.com', 'Other Club'), r = await call(s, 'POST', o.base + 'restore', b._text, o.token); ok(r.ok, 'restored', r);
+  const l = await o.api('GET', 'people'), x = l.people.find(q => q.first === 'Blake'); ok(l.fams[x.signup].paid === 5000 && l.people.find(q => q.first === 'Waits').status === 'wait' && counted(s), 'payments come back, and an open offer comes back as waiting', l);
+  const v1 = JSON.parse(b._text); delete v1._status; v1.camps[0].pays = undefined; ok((await o.api('POST', 'restore', v1)).ok, 'a backup from before payments still opens'); const ev = JSON.parse(b._text); delete ev._status; ev.camps[0].pays[0].amt = 'lots'; ok((await o.api('POST', 'restore', ev)).error === 'not_a_backup', 'a payment that is not an amount is refused');
   await s.close();
 });
 

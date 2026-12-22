@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const U = CT.u, KEY = 'ct_state', $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-  const fresh = () => ({ v: 1, token: null, user: null, orgs: [], org: null, theme: 'auto', text: '', camps: null, detail: {}, updSeen: null, updTo: null, updTries: 0 });
+  const fresh = () => ({ v: 1, token: null, user: null, orgs: [], org: null, theme: 'auto', text: '', payHow: 'etransfer', camps: null, detail: {}, updSeen: null, updTo: null, updTries: 0 });
   let st = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) st = Object.assign(fresh(), s); } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 

@@ -11,7 +11,10 @@
       ['What does Copy link do?', '<p>It copies your sign-up page\'s address, ready to paste into a message, an email or your website.</p>']]],
     ['signup', 'Sign-ups and spots', [
       ['Can two families get the same last spot?', '<p>No. The first one to finish gets it. The other keeps their filled-in form and can choose another group or the waitlist.</p>'],
-      ['How does the waitlist work?', '<p>When a group is full, parents can join its waitlist. While anyone is waiting, new parents join behind them. Offering a spot to the next family comes in the next version.</p>'],
+      ['How does the waitlist work?', '<p>When a group is full, parents can join its waitlist. While anyone is waiting, new parents join behind them.</p>'],
+      ['How do I offer a spot to someone waiting?', '<p>On <b>People</b>, tap <b>Waiting</b>, then the child, then <b>Offer the spot</b>. Send the ready message by text or email. The spot is held for 48 hours. If nobody answers, the child goes back to the same place in line, and you can offer it to the next one.</p><p>If the group is full, the button adds one spot and offers that.</p>'],
+      ['How do I take a child out of camp?', '<p>Open the child from <b>People</b> and tap <b>Take out of camp</b> at the bottom. The spot opens up. Their details stay under <b>Not coming</b>, so you can put them back.</p>'],
+      ['A parent lost their private link', '<p>Open the child from <b>People</b> and tap <b>Send their private link</b>. It makes a new one. The old one still works too.</p>'],
       ['Can a parent sign up brothers and sisters?', '<p>Yes, up to 8 kids on one form. A sibling discount can be set under <b>How parents pay</b>. The children are saved together or not at all.</p>'],
       ['Do parents get an email?', '<p>Not yet. They see a confirmation page with a private link they can save. Emails come in a later version.</p>'],
       ['A parent says the page showed an error', '<p>Ask them to tap the button again. The same form can\'t sign a child up twice.</p>']]],
@@ -26,7 +29,10 @@
       ['What is saved on my phone?', '<p>Your sign-in and your camps\' setup, so they open with no signal. Nothing about families is saved on the phone.</p>']]],
     ['pay', 'Getting paid', [
       ['How do parents pay?', '<p>By e-transfer or cash, straight to you. Set it under <b>How parents pay</b> on a camp. CampTally never touches the money.</p>'],
-      ['Where do I mark someone as paid?', '<p>That comes in the next version, with a list of who has paid and who owes.</p>']]],
+      ['Where do I mark someone as paid?', '<p>On <b>People</b>, tap <b>Mark paid</b> beside the child. It records everything that family still owes, brothers and sisters included. Right after, you can tap <b>Undo</b>, or switch between e-transfer and cash.</p>'],
+      ['Someone paid only part', '<p>Open the child and tap <b>Add part of it</b>. Enter the amount, the date and how they paid. The list then shows what is left.</p>'],
+      ['How do I give money back?', '<p>Send the money yourself, then open the child, tap <b>Add a payment</b> and choose <b>I gave it back</b>.</p>'],
+      ['How do I get the list into Excel?', '<p>On <b>People</b>, tap <b>Save as Excel</b> at the bottom. The file has a sheet each for kids, families and payments. Health notes are never in it. It also opens in Numbers and Google Sheets.</p>']]],
     ['app', 'The app', [
       ['How do I put CampTally on my Home Screen?', '<p>On an iPhone, open this page in Safari, tap the Share button, then <b>Add to Home Screen</b>.</p>'],
       ['How do I get the newest version?', '<p>A banner shows when one is ready. You can also tap <b>Check for updates</b> in Settings.</p>'],

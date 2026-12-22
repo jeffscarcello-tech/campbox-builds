@@ -25,6 +25,7 @@ a.btn{text-decoration:none;color:inherit}
 .fl small,.hint{font-weight:400;color:var(--dim);font-size:14px}
 .hint{display:block;margin:4px 0 0}
 .field{display:block;width:100%;min-width:0;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:10px 14px;font-size:17px;margin:0;-webkit-appearance:none;appearance:none}
+select.field{padding-right:40px;text-overflow:ellipsis;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}
 .field::placeholder{color:var(--dim);opacity:1}
 textarea.field{height:auto;min-height:96px;resize:vertical;line-height:1.4}
 input[type=date].field,input[type=time].field{text-align:left;padding:10px 10px;display:flex;align-items:center}
@@ -45,7 +46,7 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
 .chip{display:inline-block;flex:none;font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;background:var(--card2);color:var(--dim);white-space:nowrap}
 .chip.ok{color:var(--ok)}.chip.mid{color:var(--acc)}.chip.bad{color:var(--bad)}
 .big{font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.seg{display:flex;gap:6px}.seg button{flex:1 1 0;min-width:0;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font-weight:700;padding:4px}
+.seg{display:flex;gap:6px}.seg button{flex:1 1 0;min-width:0;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font-weight:700;padding:4px 2px}
 .seg button[aria-pressed=true],.seg button[aria-checked=true]{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
 .sw1{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 0;border:0;background:none;text-align:left;color:var(--tx)}
 .sw1 .l{flex:1;min-width:0;font-weight:700}.sw1 .l small{display:block;font-weight:400;color:var(--dim);font-size:14px}

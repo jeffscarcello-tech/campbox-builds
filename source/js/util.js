@@ -25,6 +25,8 @@
     /* how old someone born on dob is on a given day */
     age: (dob, on) => { const [y, m, d] = dob.split('-').map(Number), [Y, M, X] = on.split('-').map(Number); return Y - y - (M < m || (M === m && X < d) ? 1 : 0); },
     when: ms => { const d = new Date(ms); return MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + ' at ' + (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes()) + (d.getHours() < 12 ? ' am' : ' pm'); },
+    /* "Thu, Dec 24 at 3:05 pm", for a time a few days away */
+    soon: ms => { const x = new Date(ms); return WD[x.getDay()] + ', ' + U.when(ms).replace(/, \d{4}/, ''); },
     nth: n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'),
     hex: n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join(''),
     /* a request that never hangs: gives up after 25 seconds. Rejects only when there was no usable answer */
