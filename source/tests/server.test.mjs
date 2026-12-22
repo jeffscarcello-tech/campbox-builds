@@ -217,7 +217,7 @@ await part('app serving and updater', async () => {
   const c = await club(s, 'coach@example.com', 'Club <b>"X"'), camp = await openCamp(c, { name: 'Camp <script>alert(1)</script>' });
   const pg = await fetch(s.url + '/c/' + camp.slug), t = await pg.text(); ok(t.includes('Camp &lt;script&gt;') && !t.includes('<script>alert') && !t.includes('__CAMP__'), 'camp names are made safe in the page', t.slice(0, 200));
   ok(/script-src 'self' 'sha256-b'/.test(pg.headers.get('content-security-policy')) && pg.headers.get('x-frame-options') === 'DENY', 'only our own scripts may run');
-  const pp = await fetch(s.url + '/p/' + hex(20)); ok(pp.headers.get('referrer-policy') === 'no-referrer' && /noindex/.test(pp.headers.get('x-robots-tag') || ''), 'private pages are not indexed or leaked to other sites');
+  const pp = await fetch(s.url + '/p/' + hex(20)); ok([pg, pp, await fetch(s.url + '/')].every(r => /no-transform/.test(r.headers.get('cache-control'))), 'nothing on the way may add scripts to a page'); ok(pp.headers.get('referrer-policy') === 'no-referrer' && /noindex/.test(pp.headers.get('x-robots-tag') || ''), 'private pages are not indexed or leaked to other sites');
   const adm = async pw => { const f = new FormData(); f.set('pw', pw); f.set('f', new File([app('ct-9')], 'app.json')); return (await fetch(s.url + '/admin', { method: 'POST', body: f, headers: { 'x-test-ip': '9.9.9.9' } })).text(); };
   ok(/Wrong/.test(await adm('no')) && /Installed/.test(await adm('pw')), 'manual install needs the password');
   ok((await fetch(s.url + '/nothing')).status === 404 && (await call(s, 'GET', '/api/nothing'))._status === 404, 'unknown addresses are 404');

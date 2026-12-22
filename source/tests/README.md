@@ -13,4 +13,6 @@
 
 `harness.mjs` is the stand-in site, `kit.mjs` the shared browser steps, `browser/views.mjs` the list of screens. All names and emails are made up.
 
-Not covered: Cloudflare itself, its real database, real email and a real iPhone.
+`live.mjs` is run by hand against the real test site: see its first lines.
+
+Not covered: real email and a real iPhone.

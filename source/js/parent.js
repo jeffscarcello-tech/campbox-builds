@@ -15,7 +15,7 @@
   look(); darkQ.addEventListener('change', look);
   const head = t => { look(); $('#band').innerHTML = '<div class="club">' + (club.logo ? '<img src="' + esc(club.logo) + '" alt="">' : '') + '<span>' + esc(club.name) + '</span></div><h1>' + esc(t) + '</h1>'; };
   const by = '<p class="by">Sign-up by CampTally</p>';
-  function plain(title, text, again) { if (!club) $('#band').innerHTML = '<h1>' + esc(title) + '</h1>'; $('#page').innerHTML = '<div class="card">' + (club ? '<h2>' + esc(title) + '</h2>' : '') + '<p>' + text + '</p>' + (again ? '<button class="btn pri" id="again">Try again</button>' : '') + '</div>' + by; if (again) $('#again').onclick = load; }
+  function plain(title, text, again) { if (!club) $('#band').innerHTML = '<h1>' + esc(title) + '</h1>'; $('#page').innerHTML = '<div class="card">' + (club ? '<h2>' + esc(title) + '</h2>' : '') + '<p>' + text + '</p>' + (again ? '<button class="btn pri" id="again">Try again</button>' : '') + '</div>' + by; if (again) $('#again').onclick = typeof again === 'function' ? again : load; }
   const contact = c => { c = (c || '').trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) return '<a href="mailto:' + esc(c) + '">' + esc(c) + '</a>'; if (/^[\d\s().+-]{7,}$/.test(c)) return '<a href="tel:' + esc(c.replace(/[^\d+]/g, '')) + '">' + esc(c) + '</a>'; return esc(c); };
   const facts = () => { const c = camp, f = []; f.push(['When', U.range(c.start, c.end) + (c.from ? '<br>' + U.times(c.from, c.to) : '')]); if (c.place || c.address) f.push(['Where', [c.place, c.address].filter(Boolean).map(esc).join('<br>') + (c.address ? '<br><a href="https://www.google.com/maps/search/?api=1&amp;query=' + esc(encodeURIComponent([c.place, c.address].filter(Boolean).join(', '))) + '" target="_blank" rel="noopener">Directions</a>' : '')]); if (c.contact) f.push(['Questions', contact(c.contact)]); return '<dl class="fact">' + f.map(x => '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>').join('') + '</dl>'; };
   const bring = () => (camp.bring ? '<div class="card"><h2>What to bring</h2><p class="pre">' + esc(camp.bring) + '</p></div>' : '');
@@ -111,14 +111,14 @@
     for (const k in f) { const e = k === 'sign.strokes' ? $('#sigPad') : $('#' + id(k)), m = $('#' + id(k) + 'E'); if (m) m.textContent = f[k]; if (e) { e.setAttribute('aria-invalid', 'true'); if (!first || e.compareDocumentPosition(first) & 4) first = e; } }
     const n = Object.keys(f).length; if (n) { say((n === 1 ? 'One box needs' : n + ' boxes need') + ' another look. They are marked in red.'); flagged = true; } if (first) { first.focus({ preventScroll: true }); first.scrollIntoView({ block: 'center' }); }
   }
-  let flagged = false; const say = m => { flagged = false; $('#msg').innerHTML = m ? '<div class="note">' + m + '</div>' : ''; };
+  let flagged = false, saved = false; const say = m => { flagged = false; $('#msg').innerHTML = m ? '<div class="note">' + m + '</div>' : ''; };
 
   async function send() {
     if (sending) return; say(''); if (pre) return toast('This is a preview, so nothing is sent.'); const f = check(); if (Object.keys(f).length) return errors(f); errors({});
     sending = true; const go = $('#go'); go.disabled = true; go.textContent = 'Sending…'; let r = null;
     const body = { once: S.once, website: $('#website').value, waiver: camp.waiver ? camp.waiver.id : null, parent: S.parent, ec: S.ec, pickup: S.pickup, kids: S.kids.map(k => ({ first: k.first, last: k.last, dob: k.dob, group: k.group, wait: k.wait, allergies: k.allergies, health: k.health, answers: k.answers })), sign: camp.waiver ? S.sign : null };
     try { r = await U.fetchJson('/api/c/' + url[2] + '/signup', { method: 'POST', body }); } catch (e) {}
-    if (r && r.ok) { forget(); history.replaceState(null, '', '/p/' + r.token); url[1] = 'p'; url[2] = r.token; scrollTo(0, 0); plain('You\'re signed up', 'Loading your details…'); await load(r.already); sending = false; return; }
+    if (r && r.ok) { saved = true; forget(); history.replaceState(null, '', '/p/' + r.token); url[1] = 'p'; url[2] = r.token; scrollTo(0, 0); plain('You\'re signed up', 'Loading your details…'); await load(r.already); sending = false; return; }
     sending = false; go.disabled = false; go.textContent = goText();
     if (!r || r._status >= 500 && r.error !== 'not_set_up') return say('<b>We couldn\'t tell if that went through.</b> Nothing is lost: tap the button again when you have signal. You won\'t be signed up twice.');
     if (r.error === 'check') return errors(r.fields);
@@ -139,13 +139,17 @@
     if ($('#cpTo')) $('#cpTo').onclick = async () => toast(await U.copy(p.to) ? 'Address copied' : 'Press and hold the address to copy it.'); $('#cpMe').onclick = async () => toast(await U.copy(location.origin + '/p/' + url[2]) ? 'Link copied. Paste it into a note or a message to yourself.' : 'Copy the address at the top of your browser.', 4500);
   }
 
+  /* the form was saved, but the page that says so didn't arrive */
+  const later = already => plain('Your form went through', 'It is saved, so you don\'t need to send it again. Only this page couldn\'t load.', () => load(already));
   async function load(already) {
     already = already === true; let r;
     try {
       if (pre) { let t = null; try { t = JSON.parse(localStorage.getItem('ct_state')).token; } catch (e) {} r = await U.fetchJson('/api/o/' + pre[1] + '/camps/' + pre[2] + '/preview', {}, t); if (r.error) return plain('Preview is for the organizer', 'Sign in to CampTally first, then open the preview again.'); }
-      else r = await U.fetchJson('/api/' + url[1] + '/' + url[2], {});
-    } catch (e) { return plain('No connection', 'This page needs a connection. Your sign-up, if you sent one, is safe.', true); }
-    if (r.error) return plain(r.error === 'slow_down' ? 'Busy' : 'This link doesn\'t work', r.error === 'slow_down' ? 'Too many tries. Wait a few minutes.' : 'Check that you have the whole link, or ask the organizer for a new one.', r.error === 'slow_down');
+      else {
+        const get = () => U.fetchJson('/api/' + url[1] + '/' + url[2], saved ? { wait: 8000 } : {}); r = saved ? await get().catch(get) : await get();   /* just signed up: don't keep them waiting on a lost reply */
+      }
+    } catch (e) { if (saved) return later(already); return plain('No connection', 'This page needs a connection. Your sign-up, if you sent one, is safe.', true); }
+    if (r.error && saved) return later(already); if (r.error) return plain(r.error === 'slow_down' ? 'Busy' : 'This link doesn\'t work', r.error === 'slow_down' ? 'Too many tries. Wait a few minutes.' : 'Check that you have the whole link, or ask the organizer for a new one.', r.error === 'slow_down');
     if (url[1] === 'p') return status(r, already);
     club = r.club; camp = r.camp; if (!pre && draft() === null && (camp.status !== 'open' || r.over)) return closed(r.over);
     S = draft() || fresh(); S.kids.forEach((k, i) => { const g = group(k.group); if (!g || (!k.wait && leftFor(g, i) <= 0)) { k.group = ''; k.wait = false; } }); settle(); form(); if (pre) { $('#pv').hidden = false; $('#pvBack').onclick = () => { location.href = '/?camp=' + pre[2]; }; }

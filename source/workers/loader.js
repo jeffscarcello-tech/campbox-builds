@@ -2,7 +2,7 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't1';
+const LOADER = 't2';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
@@ -505,6 +505,8 @@ async function loadApp(db) {
 const pic = (app, k) => { if (!picMemo.has(k)) picMemo.set(k, b64bytes(app[k])); return res(picMemo.get(k), 'image/png'); };
 const escHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* only scripts whose fingerprint was taken when the app was built may run */
+/* no-transform: Cloudflare must send pages as they are. Without it, it adds its visitor-counting script to them, private pages included */
+const AS_IS = ', no-transform';
 const guard = hashes => ({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; script-src 'self' " + (hashes || []).join(' ') + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
 const ADMIN_PAGE = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>CampTally admin</title>
 <body style="font-family:-apple-system,sans-serif;max-width:480px;margin:30px auto;padding:0 16px">
@@ -547,13 +549,13 @@ async function route(request, env) {
   if (p.startsWith('/api/')) return gone();
   if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px"><h2>CampTally</h2><p>Almost ready. The first version is being installed. Try again in a minute.</p>', 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   if (p === '/' || p === '/index.html') {
-    const etag = '"' + app.ver + '"', h = Object.assign({ ETag: etag }, guard(app.csp && app.csp.app)); if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-cache' } });
+    const etag = '"' + app.ver + '"', h = Object.assign({ ETag: etag, 'Cache-Control': 'no-cache' + AS_IS }, guard(app.csp && app.csp.app)); if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-cache' + AS_IS } });
     return res(app.html, 'text/html; charset=utf-8', h);
   }
   m = /^\/(c|p)\/([a-z0-9-]{3,60})$/.exec(p);
   if (m) {   // the parent page; the camp's name goes in the title so a shared link shows it
     const c = m[1] === 'c' ? await campBySlug(env, m[2]) : null, name = c ? c.camp.row.name + ', ' + c.o.name : 'Camp sign-up', about = c ? 'Sign up for ' + c.camp.row.name : 'Camp sign-up';
-    return res(app.parent.replaceAll('__CAMP__', () => escHtml(name)).replaceAll('__ABOUT__', () => escHtml(about)), 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-store' }, guard(app.csp && app.csp.parent), m[1] === 'p' ? { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } : {}), 200);
+    return res(app.parent.replaceAll('__CAMP__', () => escHtml(name)).replaceAll('__ABOUT__', () => escHtml(about)), 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-store' + AS_IS }, guard(app.csp && app.csp.parent), m[1] === 'p' ? { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } : {}), 200);
   }
   if (p === '/sw.js') return res(app.sw, 'application/javascript; charset=utf-8', { 'Service-Worker-Allowed': '/' });
   if (p === '/manifest.webmanifest') return res(app.manifest, 'application/manifest+json');
