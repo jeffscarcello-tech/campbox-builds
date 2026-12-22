@@ -26,14 +26,14 @@
 | `source/tests/` | `server.test.mjs`, `browser/{tour,a11y,buttons,flow}.mjs`, `harness.mjs`, `kit.mjs` |
 
 ## Tasks
-- [ ] **1. Test harness and sign-in.** A stand-in database whose batches are all-or-nothing, like D1. Codes last 10 minutes and 5 tries.
-- [ ] **2. Clubs and camps.** Create, edit, copy (dates move 364 days so weekdays match), publish, close, delete by typing the name. A limit can't go below the kids already in. A group with kids can't be removed.
-- [ ] **3. Sign-up.** One-time id, all-or-nothing siblings, `taken <= cap` enforced by the database, waitlist first in line, waiver version check, encrypted health notes, private link.
-- [ ] **4. Attack tests.** Two organizers on every route; a helper without health permission; 20 at once for 3 spots; double tap; spam and shared Wi-Fi; a made-up health note searched for everywhere.
-- [ ] **5. Organizer app.** Camps, People (read-only list until stage 2), Settings. Camp day appears in stage 3, so no empty tab is shown.
-- [ ] **6. Parent page.** Numbered cards, brothers and sisters, full-length waiver, signature, on-screen confirmation at the private link.
-- [ ] **7. House-style features.** Update check, report a problem, backup and restore, text size, offline help, avatar.
-- [ ] **8. Browser tests.** Tour, a11y, buttons, and the real flow including lost signal, updating, long names and 200 athletes. Look at the screenshots.
+- [x] **1. Test harness and sign-in.** A stand-in database whose batches are all-or-nothing, like D1. Codes last 10 minutes and 5 tries.
+- [x] **2. Clubs and camps.** Create, edit, copy (dates move 364 days so weekdays match), publish, close, delete by typing the name. A limit can't go below the kids already in. A group with kids can't be removed.
+- [x] **3. Sign-up.** One-time id, all-or-nothing siblings, `taken <= cap` enforced by the database, waitlist first in line, waiver version check, encrypted health notes, private link.
+- [x] **4. Attack tests.** Two organizers on every route; a helper without health permission; 20 at once for 3 spots; double tap; spam and shared Wi-Fi; a made-up health note searched for everywhere.
+- [x] **5. Organizer app.** Camps, People (read-only list until stage 2), Settings. Camp day appears in stage 3, so no empty tab is shown.
+- [x] **6. Parent page.** Numbered cards, brothers and sisters, full-length waiver, signature, on-screen confirmation at the private link.
+- [x] **7. House-style features.** Update check, report a problem, backup and restore, text size, offline help, avatar.
+- [x] **8. Browser tests.** Tour, a11y, buttons, and the real flow including lost signal, updating, long names and 200 athletes. Look at the screenshots.
 - [ ] **9. Install.** Database, Workers, address, secrets, push to `main`, check the build on the site. Then `STATUS.md` and `README.md`.
 
 ## Likely to bite, each with a test in the task that owns it
