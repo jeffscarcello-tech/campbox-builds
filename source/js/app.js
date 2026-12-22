@@ -1,0 +1,100 @@
+/* CampTally organizer app: sign-in, first club, tabs, updates and problem reports. Adapted from CrankPulse js/app.js (read only original). */
+(function () {
+  'use strict';
+  const U = CT.u, { $, $$, F, sheet, closeSheet, toast, save, busy, api, msg, org } = CT.ui, st = CT.ui.st;
+  const APP = { build: '__BUILD__', label: '__LABEL__', support: 'support@shotpulse.app' };
+  let view = 'camps';
+  const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const ICON = { camps: svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9 15l2 2 4-4"/>'), people: svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/>'), settings: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>') };
+  const TABS = [['camps', 'Camps'], ['people', 'People'], ['settings', 'Settings']];
+  const page = { camps: () => CT.camps, people: () => CT.people, settings: () => CT.settings, help: () => CT.help };
+  const mark = '<img class="tlogo" src="/icon.svg?v=' + APP.build + '" alt="">';
+  function render(top) {
+    const app = $('#app'), s = st();
+    if (!s.token) { app.innerHTML = signInHtml(); return bindSignIn(); }
+    if (!s.orgs.length) { app.innerHTML = firstHtml(); return bindFirst(); }
+    const p = page[view](), key = view + ':' + (p.key ? p.key() : ''), om = $('#main'), keep = !top && om && render.k === key ? om.scrollTop : 0, nm = (s.user && s.user.name) || '';
+    app.innerHTML = '<div class="top">' + mark + '<h1>Camp<b>Tally</b></h1>' + (view === 'help' ? '' : '<button class="thelp" id="tHelp" aria-label="Help">?</button>') + '<button class="me" id="tMe" aria-label="You' + (nm ? ', ' + U.esc(nm) : '') + '">' + avatar(34) + (nm ? '<span class="nm">' + U.esc(nm) + '</span>' : '') + '</button></div><main class="main" id="main">' + p.html() + '</main><nav class="tabs" aria-label="Main">' +
+      TABS.map(t => '<button class="tab" data-v="' + t[0] + '" aria-current="' + (view === t[0]) + '">' + ICON[t[0]] + '<span>' + t[1] + '</span></button>').join('') + '</nav>';
+    $$('.tab', app).forEach(b => { b.onclick = () => { const q = page[b.dataset.v](); if (q.home) q.home(); go(b.dataset.v); }; });
+    if ($('#tHelp')) $('#tHelp').onclick = () => CT.help.open(view);
+    $('#tMe').onclick = () => CT.settings.you();
+    p.mount($('#main')); render.k = key; if (keep) $('#main').scrollTop = keep;
+  }
+  const avatar = () => { const u = st().user || {}; return CT.avatar.av(u.name || u.email || '?', '#ffc83d', u.look); };
+  function go(v) { view = v; render(true); }
+
+  /* ---------- sign-in ---------- */
+  const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + ')</p>';
+  const hero = t => '<div class="logo"><img src="/icon.svg?v=' + APP.build + '" alt=""><h1>Camp<b>Tally</b></h1><p>' + t + '</p></div>';
+  const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button></div>' + foot() + '</main>';
+  function bindSignIn() {
+    let email = ''; const err = (id, m) => F.errs(m ? { [id]: m } : {});
+    const start = () => { email = $('#siEmail').value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('siEmail', 'Check your email address.'); err();
+      busy($('#siGo'), async () => { const r = await U.fetchJson('/api/auth/start', { method: 'POST', body: { email } }); if (r.ok) return code(r.devCode); err('siEmail', { slow_down: 'Too many tries. Wait a little and try again.', email_not_set_up: 'Email is not set up on this site yet.', mail_failed: 'The email could not be sent. Try again.', bad_email: 'Check your email address.' }[r.error] || 'Could not start. Try again.'); }); };
+    const code = dev => {
+      $('#siBox').innerHTML = '<h2>Enter your code</h2>' + (dev ? '<div class="note">Test site: no email was sent. Your code is <b>' + U.esc(dev) + '</b></div>' : '<p>We emailed a 6-digit code to <b>' + U.esc(email) + '</b>. It works for 10 minutes.</p>') + F.text('siCode', '6-digit code', '', { mode: 'numeric', ac: 'one-time-code', max: 6, ph: '123456' }) + '<p></p><button class="btn pri" id="siVer">Sign in</button><button class="btn" id="siBack">Use a different email</button>';
+      $('#siBack').onclick = () => render(true); $('#siVer').onclick = verify; $('#siCode').oninput = e => { if (/^\d{6}$/.test(e.target.value)) verify(); }; $('#siCode').focus();
+    };
+    const verify = () => { const c = $('#siCode').value.trim(); if (!/^\d{6}$/.test(c)) return err('siCode', 'Enter the 6 digits.'); err();
+      busy($('#siVer'), async () => { const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; save(); go('camps'); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
+    $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
+  }
+  function signedOut(quiet) { const had = st().token; CT.ui.reset(); CT.camps.forget(); CT.people.forget(); closeSheet(); view = 'camps'; render(true); if (had && !quiet) toast('You were signed out. Sign in again.', 4000); }
+
+  /* ---------- the first club ---------- */
+  const firstHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>';
+  function bindFirst() {
+    CT.ui.wireForm($('#main')); const read = CT.settings.bindClub($('#main'), { logo: null, color: '#1d5fbf' });
+    $('#fcOut').onclick = () => { U.fetchJson('/api/auth/logout', { method: 'POST', body: {} }, st().token).catch(() => {}); signedOut(true); };
+    $('#fcGo').onclick = () => busy($('#fcGo'), async () => { const r = await api('POST', '/api/orgs', read()); if (r.error === 'check') return F.errs(r.fields, CT.settings.CLUB); if (!r.ok) return toast(msg(r)); const s = st(); s.orgs.push(r.org); s.org = r.org.id; save(); go('camps'); });
+  }
+
+  /* ---------- report a problem: counts and phone type only, never a name ---------- */
+  const device = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Browser'; };
+  const reportInfo = () => [['Build', APP.label + ' (' + APP.build + ')'], ['Device', device() + ' ' + (navigator.userAgent.match(/(?:OS|Android) ([\d_.]+)/) || ['', ''])[1].replace(/_/g, '.')], ['Mode', navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'home-screen app' : 'browser'], ['Screen', screen.width + 'x' + screen.height + ', window ' + innerWidth + 'x' + innerHeight], ['Page', view], ['Online', navigator.onLine ? 'yes' : 'no'], ['Signed in', st().token ? 'yes' : 'no'], ['Camps', String((st().camps || []).length)], ['Time', new Date().toString()], ['User agent', navigator.userAgent]];
+  function reportUrl(what, exp) {
+    const clean = t => String(t || '').replace(/\s*[\r\n]+\s*/g, ' / ').trim().slice(0, 1000);
+    return 'mailto:' + APP.support + '?subject=' + encodeURIComponent('CampTally problem (' + APP.build + ')') + '&body=' + encodeURIComponent('1) What happened: ' + clean(what) + '\r\n\r\n2) What I expected: ' + clean(exp) + '\r\n\r\n- Details for the fix (please leave) -\r\n' + reportInfo().map(p => '\u2022 ' + p[0] + ': ' + p[1]).join('\r\n'));
+  }
+  function reportSheet() {
+    sheet('<h3>Report a problem</h3><p class="dim">Short is fine. Please leave out children\'s names.</p>' + F.text('rpA', 'What happened?', '', { area: 1, max: 1000, ph: 'I tapped Copy link and nothing was copied.' }) + F.text('rpB', 'What did you expect?', '', { area: 1, max: 1000, ph: 'The link to paste into a message.' }) + '<p class="dim small">Your email app opens with this filled in, plus your version and phone type. Tap Send there. Nothing about your camps\' families is added.</p><div class="row"><button class="btn" data-close>Cancel</button><button class="btn pri" id="rpGo">Open email</button></div>');
+    $('#rpGo').onclick = () => { const u = reportUrl($('#rpA').value, $('#rpB').value); closeSheet(); location.href = u; setTimeout(() => toast('If no email opened, write to ' + APP.support, 5000), 1200); };
+  }
+
+  /* ---------- updates: the server says which build is newest ---------- */
+  const liveBuild = () => fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('http'); return r.json(); }).then(j => j.build);
+  async function applyUpdate(build) {
+    st().updTo = build; save();
+    try { const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration(); if (reg) await Promise.race([reg.update().catch(() => {}), new Promise(ok => setTimeout(ok, 4000))]); } catch (e) {}
+    try { for (const k of await caches.keys()) if (k.startsWith('camptally-')) await caches.delete(k); } catch (e) {}
+    location.reload();
+  }
+  function checkButton() {
+    const say = m => { const s = $('#updSmall'); if (s) s.textContent = m; }; say('Checking…');
+    if (!navigator.onLine) { say('Check for updates needs a connection'); return toast('Check for updates needs a connection'); }
+    return liveBuild().then(b => { if (!b) return say('Could not check right now'); if (b === APP.build) { say('You have the latest version (' + b + ')'); toast('You have the latest version'); } else { say('Updating to ' + b + '…'); return applyUpdate(b); } }).catch(() => { say('Could not check right now'); toast('Could not check right now'); });
+  }
+  let lastQuiet = 0;
+  function quietCheck() {
+    if (Date.now() - lastQuiet < 8000 || !navigator.onLine) return; lastQuiet = Date.now();
+    liveBuild().then(b => { if (!b || b === APP.build || st().updSeen === b) return; st().updSeen = b; save(); $('#bannerTx').textContent = 'A new version is ready'; $('#banner').style.display = 'flex'; $('#bannerGo').onclick = () => applyUpdate(b); }).catch(() => {});
+  }
+  /* the old service worker can make its saved copy again while the page reloads: clear it once the new one is running */
+  const dropOld = () => { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('camptally-') && k !== 'camptally-' + APP.build).forEach(k => caches.delete(k))).catch(() => {}); };
+  function afterReload() {
+    const s = st(); if (!s.updTo) return; if (APP.build === s.updTo) { s.updTo = s.updSeen = null; s.updTries = 0; save(); setTimeout(dropOld, 3000); return toast('Updated to ' + APP.label, 3500); }
+    if (s.updTries) { s.updTo = null; s.updTries = 0; return save(); } s.updTries = 1; save(); const want = s.updTo; setTimeout(() => applyUpdate(want), 8000);   // the server copy can lag a few seconds: try once more
+  }
+
+  CT.app = { APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
+  CT.start = () => {
+    const c = /[?&]camp=(c[a-f0-9]{16})/.exec(location.search); if (c) { CT.camps.show(c[1]); history.replaceState(null, '', '/'); }
+    render(true); afterReload();
+    if (st().token) U.fetchJson('/api/me', {}, st().token).then(r => { if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), was = JSON.stringify([s.user, s.orgs]); s.user = r.user; s.orgs = r.orgs; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; save(); if (JSON.stringify([s.user, s.orgs]) !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
+    addEventListener('online', quietCheck); setTimeout(quietCheck, 2500);
+    if ('serviceWorker' in navigator) { navigator.serviceWorker.addEventListener('controllerchange', quietCheck); navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+    window.__CT = { APP, st, view: () => view, go };
+  };
+})();

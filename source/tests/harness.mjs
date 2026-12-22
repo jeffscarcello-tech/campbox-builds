@@ -32,7 +32,7 @@ export function fakeGithub(files) {
 }
 export const HEALTH_KEY = Buffer.alloc(32, 7).toString('base64');   // made up, for tests only
 export async function startSite(opts = {}) {
-  const loader = await load('loader.js'), DB = makeD1(), site = { mails: [], down: false, dropReply: 0 };
+  let loader = await load('loader.js'); const DB = makeD1(), site = { mails: [], down: false, dropReply: 0 };
   const env = Object.assign({ DB, DEV_CODES: '1', ADMIN_PASSWORD: 'pw', HEALTH_KEY }, opts.env || {});
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
@@ -48,7 +48,7 @@ export async function startSite(opts = {}) {
     } catch (e) { site.lastError = e; res.writeHead(500); res.end(String(e && e.stack || e)); }
   });
   await new Promise(r => server.listen(opts.port || 0, r));
-  return Object.assign(site, { url: 'http://localhost:' + server.address().port, env, DB, loader, cron: async () => { const w = []; await loader.scheduled({}, env, { waitUntil: p => w.push(p) }); await Promise.all(w); }, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) });
+  return Object.assign(site, { swap: l => { loader = l; }, url: 'http://localhost:' + server.address().port, env, DB, loader, cron: async () => { const w = []; await loader.scheduled({}, env, { waitUntil: p => w.push(p) }); await Promise.all(w); }, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) });
 }
 export async function installBuild(DB, dist) {
   const updater = await load('updater.js');

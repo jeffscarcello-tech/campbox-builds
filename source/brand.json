@@ -1,0 +1,6 @@
+{
+  "note": "The logo pick lives here and in icon.svg. Change both, then run build.mjs.",
+  "tile": "#C2371F",
+  "light": { "acc": "#b5301a", "onacc": "#ffffff" },
+  "dark": { "acc": "#ff8d74", "onacc": "#1d0a05" }
+}

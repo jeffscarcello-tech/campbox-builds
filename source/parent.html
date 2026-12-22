@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f3ef">
+<meta name="format-detection" content="telephone=no">
+<title>__CAMP__</title>
+<meta name="description" content="__ABOUT__">
+<meta property="og:title" content="__CAMP__">
+<meta property="og:description" content="__ABOUT__">
+<link rel="icon" href="/icon.svg?v=__BUILD__">
+<style>
+/*__CSS__*/
+html,body{height:auto;min-height:100%}
+body{overscroll-behavior:auto}
+#pv{display:flex;align-items:center;gap:10px;background:#101010;color:#fff;padding:calc(var(--sat) + 6px) calc(var(--sar) + 16px) 6px calc(var(--sal) + 16px);font-weight:700}
+#pv span{flex:1;min-width:0}#pv button{flex:none;min-height:44px;border:0;border-radius:12px;background:#fff;color:#101010;font-weight:800;padding:0 16px}
+.band{background:var(--band);color:var(--onband);padding:calc(var(--sat) + 18px) calc(var(--sar) + 16px) 40px calc(var(--sal) + 16px)}
+#pv:not([hidden])~.band{padding-top:18px}
+.band>div{max-width:688px;margin:0 auto}
+.club{display:flex;align-items:center;gap:12px;font-weight:800;min-width:0}.club span{min-width:0;overflow-wrap:anywhere}
+.club img{flex:none;width:56px;height:56px;border-radius:14px;background:#fff;object-fit:contain;padding:4px}
+.band h1{margin:14px 0 0;font-size:32px;line-height:1.1;font-weight:900;letter-spacing:-.03em;overflow-wrap:anywhere}
+.wrap{max-width:720px;margin:-24px auto 0;padding:0 calc(var(--sar) + 16px) calc(var(--sab) + 32px) calc(var(--sal) + 16px)}
+.prog{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 -16px 12px;padding:calc(var(--sat) + 8px) 16px 8px;display:flex;align-items:center;gap:12px;font-size:14px;font-weight:700;color:var(--dim)}
+.prog i{flex:1;height:8px;border-radius:99px;background:var(--line);overflow:hidden}.prog i b{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .2s}
+.num{display:flex;align-items:center;gap:12px;margin:0 0 4px}.num h2{flex:1;min-width:0;margin:0;font-size:20px;font-weight:900;letter-spacing:-.01em;text-transform:none;color:var(--tx);overflow-wrap:anywhere}
+.num>i{flex:none;width:32px;height:32px;border-radius:50%;background:var(--acc);color:var(--onacc);font-weight:900;font-style:normal;display:flex;align-items:center;justify-content:center}
+.x{flex:none;min-height:44px;border:0;background:none;color:var(--bad);font-weight:800;padding:0 4px}
+.fact{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px 12px;margin:0}.fact dt{color:var(--dim)}.fact dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.fact a{color:inherit}
+.gs{display:grid;gap:8px}
+.g{display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:64px;text-align:left;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--tx);padding:10px 14px}
+.g .l{flex:1;min-width:0}.g .l b{display:block;font-size:17px;overflow-wrap:anywhere}.g .l small{color:var(--dim);font-size:14px}
+.g .r{flex:none;text-align:right}.g .r b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.g .r small{font-size:14px;font-weight:700;color:var(--ok)}.g .r small.f{color:var(--bad)}
+.g[aria-checked=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.wv{max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin:8px 0}
+#sigPad{position:relative;touch-action:none;background:#fff;border-radius:12px}#sigPad .sigbox{touch-action:none;cursor:crosshair}#sigPad[aria-invalid=true] .sigbox{border:2px solid var(--bad)}
+#sigPad span{position:absolute;left:0;right:0;bottom:14%;margin:0 8%;border-top:2px solid #b9b2a6;color:#5f594f;font-size:14px;padding-top:4px;pointer-events:none}
+.mini{border:0;background:none;color:var(--tx);text-decoration:underline;font-weight:700;min-height:44px;min-width:44px;padding:0}
+.sigr{display:flex;justify-content:space-between;gap:12px}
+.tot{display:flex;align-items:baseline;gap:12px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px}.tot span{flex:1}.tot .big{font-size:34px}
+.lines{margin:0;padding:0;list-style:none}.lines li{display:flex;gap:12px;padding:6px 0}.lines li span{flex:1;min-width:0;overflow-wrap:anywhere}.lines li b{flex:none}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.done{text-align:center}.done .tick{width:64px;height:64px;border-radius:50%;background:var(--ok);color:var(--card);font-size:34px;font-weight:900;display:flex;align-items:center;justify-content:center;margin:4px auto 8px}.done .tick.w{background:var(--acc);color:var(--onacc)}.done h2{font-size:26px;text-transform:none;letter-spacing:-.02em;color:var(--tx);font-weight:900;overflow-wrap:anywhere}
+.addr{display:block;background:var(--card2);border-radius:12px;padding:12px;margin:8px 0;font-weight:800;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.by{text-align:center;color:var(--dim);font-size:14px;margin:20px 0 0}
+#toast{bottom:calc(var(--sab) + 24px)}
+@media (min-width:600px){.gs{grid-template-columns:repeat(2,minmax(0,1fr))}.gs .g:last-child:nth-child(odd){grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div id="pv" hidden><span>Preview. Nothing is sent.</span><button id="pvBack">Back</button></div>
+<header class="band"><div id="band"><div class="club"><span>Loading…</span></div></div></header>
+<main class="wrap" id="page"></main>
+<div id="toast" role="status"></div>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>
