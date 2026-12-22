@@ -3,7 +3,7 @@
 Camp registration for coaches who run one to five camps a year. Parents sign up on one phone page; the organizer runs it from a phone.
 What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full plan: [BUILD-BRIEF.md](BUILD-BRIEF.md).
 
-This repo is meant to be public. No keys, passwords, real names, emails or anything about real kids goes in it.
+This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
 - **ct-20261222c (0.1.2), 2026-12-22, Worker code t2.** A lost reply after signing up no longer leaves a parent waiting; Cloudflare may not add its counting script to pages.

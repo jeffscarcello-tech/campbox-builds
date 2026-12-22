@@ -34,7 +34,7 @@
 - [x] **6. Parent page.** Numbered cards, brothers and sisters, full-length waiver, signature, on-screen confirmation at the private link.
 - [x] **7. House-style features.** Update check, report a problem, backup and restore, text size, offline help, avatar.
 - [x] **8. Browser tests.** Tour, a11y, buttons, and the real flow including lost signal, updating, long names and 200 athletes. Look at the screenshots.
-- [ ] **9. Install.** Database, Workers, address, secrets, push to `main`, check the build on the site. Then `STATUS.md` and `README.md`.
+- [x] **9. Install.** Database, Workers, address, secrets, push to `main`, check the build on the site. Then `STATUS.md` and `README.md`.
 
 ## Likely to bite, each with a test in the task that owns it
 1. The parent taps Submit, the signal drops, they change the group and submit again: they get the first result, told plainly that it had already gone through.
