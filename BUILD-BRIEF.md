@@ -1,9 +1,9 @@
-# Camp registration app: Build Brief
+# CampTally: Build Brief
 
 Status: **draft, waiting for the owner's yes.** Nothing is built or created yet.
 Written 2026-12-22. This repo is public: no keys, real names, emails or real children's details in it.
 
-**Name:** not chosen yet, so this brief says "the app". The shortlist is under "Names". The repo stays `campbox-builds` whatever the name is.
+**Name:** CampTally, chosen by the owner on 2026-12-22. The repo stays `campbox-builds`. The logo is not chosen yet: four ideas are in `logo-ideas/`.
 
 ## 1. What it is and why
 
@@ -19,6 +19,7 @@ Camp registration that a coach can set up on a phone in under 10 minutes. The bu
 
 | Topic | Decision |
 |---|---|
+| Name | CampTally |
 | Spot | Held at sign-up. Optional pay-by date. The organizer decides whether to release an unpaid spot |
 | Waitlist | Organizer taps Offer spot. The parent has 48 hours to accept |
 | Siblings | One sign-up for several kids. Optional sibling discount |
@@ -170,18 +171,18 @@ CrankPulse's tour, a11y, buttons and sheet tests, copied and adapted: 375, 393 a
 
 ## 10. What will be created
 
-`<name>` is the chosen name in lower case. **Nothing here exists yet, and none of it is made without a yes.**
+**Nothing here exists yet, and none of it is made without a yes.** On 2026-12-22 no Worker, database or shotpulse.app address used the name.
 
 | When | What |
 |---|---|
-| Stage 1 | Database `<name>test` |
-| Stage 1 | Worker `<name>test` at `<name>test.shotpulse.app`, running a small job every 5 minutes for emails and clean-up |
-| Stage 1 | Worker `<name>-updater` at `<name>-updater.shotpulse.app`, checking GitHub every 5 minutes |
-| Stage 1 | Sending address on `<name>.shotpulse.app` in Cloudflare Email. It adds new DNS records to shotpulse.app and changes none that are there |
+| Stage 1 | Database `camptallytest` |
+| Stage 1 | Worker `camptallytest` at `camptallytest.shotpulse.app`, running a small job every 5 minutes for emails and clean-up |
+| Stage 1 | Worker `camptally-updater` at `camptally-updater.shotpulse.app`, checking GitHub every 5 minutes |
+| Stage 1 | Sending address on `camptally.shotpulse.app` in Cloudflare Email. It adds new DNS records to shotpulse.app and changes none that are there |
 | Stage 1 | Secrets on those Workers: admin password, health-note key, GitHub webhook secret |
 | Stage 1 | One GitHub webhook, added by the owner in the browser with step-by-step links |
 | Stage 1 | Permission to push finished builds to this repo's `main` branch, which the updater reads |
-| Stage 4, asked again | Live database `<name>` and live Worker `<name>` at `<name>.shotpulse.app` |
+| Stage 4, asked again | Live database `camptally` and live Worker `camptally` at `camptally.shotpulse.app` |
 | Stage 5, asked again | Stripe sandbox, products, prices and webhook |
 
 Expected added cost up to stage 4: none, if the account is on Cloudflare's paid Workers plan and stays inside its included amounts. The plan couldn't be confirmed from here.
@@ -191,6 +192,8 @@ Expected added cost up to stage 4: none, if the account is on Cloudflare's paid 
 ## 11. Names
 
 Checked with web searches and a read-only domain search. Nothing was bought. The Canadian and US trademark registers were not searched directly.
+
+**Chosen: CampTally.** Someone else owns camptally.com, and its page didn't load, so who they are is unknown. camptally.app and camptally.ca were free (about US$8 and US$9 a year). The app starts on shotpulse.app, so nothing needs buying now.
 
 | Name | Found | .com / .app / .ca |
 |---|---|---|
