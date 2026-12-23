@@ -31,17 +31,17 @@
 | Names the PDF fonts lack | Drawn as a small picture, so no child is "????" on a roster |
 
 ## Tasks
-- [ ] 1. Queue, templates, confirmation, offer, link and sign-in emails (`loader.js`, `server.test.mjs`)
-- [ ] 2. Group messages: check, send, history
-- [ ] 3. Helpers: add, switch, remove, invite email
-- [ ] 4. Camp day: roster, day list, changes that merge, health in the list
-- [ ] 5. Moving groups; clean-up date, warning, deletion; waivers for the PDF; Excel sheet of camp days
-- [ ] 6. `pdf.js`, `qr.js`, `print.js`: rosters, sign-in sheet, signed waivers, poster
-- [ ] 7. `campday.js` tab, offline saving, sign-out with who picked up
-- [ ] 8. `mail.js` composer, helpers in Settings, clean-up on the camp page, moving groups on a child's page
-- [ ] 9. Parent page and Help words, Excel sheet
-- [ ] 10. Browser tests: camp day on two phones with one offline, composer, helpers, PDFs, tour, a11y, buttons, 200 kids
-- [ ] 11. Put on the test site, check the real site, notes
+- [x] 1. Queue, templates, confirmation, offer, link and sign-in emails (`loader.js`, `server.test.mjs`)
+- [x] 2. Group messages: check, send, history
+- [x] 3. Helpers: add, switch, remove, invite email
+- [x] 4. Camp day: roster, day list, changes that merge, health in the list
+- [x] 5. Moving groups; clean-up date, warning, deletion; waivers for the PDF; Excel sheet of camp days
+- [x] 6. `pdf.js`, `qr.js`, `print.js`: rosters, sign-in sheet, signed waivers, poster
+- [x] 7. `campday.js` tab, offline saving, sign-out with who picked up
+- [x] 8. `mail.js` composer, helpers in Settings, clean-up on the camp page, moving groups on a child's page
+- [x] 9. Parent page and Help words, Excel sheet
+- [x] 10. Browser tests: camp day on two phones with one offline, composer, helpers, PDFs, tour, a11y, buttons, 200 kids
+- [x] 11. Put on the test site, check the real site, notes
 
 ## Most likely to bite
 1. The phone's clock is wrong, so its change looks older or newer than it is: the server corrects by the phone's own idea of "now".
