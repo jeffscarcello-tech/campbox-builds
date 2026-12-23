@@ -4,7 +4,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), TMP = process.env.CT_
 const { buildTo } = await import('./kit.mjs'); delete process.env.CT_READY; buildTo('main'); buildTo('next', { CT_BUILD: 'ct-test-next', CT_LABEL: '9.9.9' }); process.env.CT_READY = '1';
 const S = [['server', 'server.test.mjs'], ...['coach', 'trouble', 'coach extras', 'every button', 'lost page', 'short screen', 'offline and updates'].map(p => ['flow ' + p, 'browser/flow.mjs', p])];
 for (const p of ['money', 'waitlist', 'excel']) S.push(['list ' + p, 'browser/list.mjs', p]);
-for (const p of ['first camp', 'camp day', 'other days', 'helpers', 'emails', 'print']) S.push(['day ' + p, 'browser/day.mjs', p]);
+for (const p of ['first camp', 'camp day', 'other days', 'helpers', 'emails', 'print', 'posters']) S.push(['day ' + p, 'browser/day.mjs', p]);
 for (const f of ['tour', 'a11y']) if (fs.existsSync(path.join(here, 'browser', f + '.mjs'))) for (const p of ['app light', 'app dark', 'day light', 'day dark', 'new light', 'new dark', 'parent light', 'parent dark']) S.push([f + ' ' + p, 'browser/' + f + '.mjs', p]);
 for (const f of ['big', 'buttons']) if (fs.existsSync(path.join(here, 'browser', f + '.mjs'))) S.push([f, 'browser/' + f + '.mjs']);
 const list = S.filter(s => !process.argv[2] || s[0].includes(process.argv[2])), t0 = Date.now(); let bad = 0;

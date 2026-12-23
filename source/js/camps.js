@@ -49,7 +49,7 @@
     on('cpOpen', openSheet); on('cpClose', () => ask('Close sign-up?', 'Parents who open the link will see that sign-up is closed. Everyone already signed up stays. You can open it again.', 'Close sign-up', b => busy(b, () => setStatus('closed', 'Sign-up closed'))));
     on('cpAddG', () => groupSheet(null)); $$('[data-g]', m).forEach(b => { b.onclick = () => groupSheet(cur.groups.find(g => g.id === b.dataset.g)); });
     on('cpBasic', () => basicSheet(cur)); on('cpAbout', aboutSheet); on('cpWaiver', waiverSheet); on('cpQs', qsSheet); on('cpPay', paySheet);
-    on('cpMail', () => CT.mail.write(cur)); on('cpPoster', b => CT.print.posterSheet(cur, b)); on('cpPaper', () => CT.print.menu(cur)); on('cpClean', cleanSheet);
+    on('cpMail', () => CT.mail.write(cur)); on('cpPoster', b => CT.poster.open(cur, b)); on('cpPaper', () => CT.print.menu(cur)); on('cpClean', cleanSheet);
     on('cpDup', b => busy(b, async () => { const r = await api('POST', 'camps/' + open + '/copy', {}); if (!r.camp) return toast(msg(r)); made(r.camp, 'Copied. Check the dates and prices.'); }));
     on('cpDel', deleteSheet);
   }

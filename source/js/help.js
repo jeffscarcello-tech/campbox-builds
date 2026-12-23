@@ -46,7 +46,7 @@
       ['Can parents reply?', '<p>Yes. Replies go to the address set under <b>Your club</b> in Settings, or to your sign-in email.</p>'],
       ['Did my email arrive?', '<p>On <b>Email parents</b>, tap <b>Sent messages</b>. It shows how many went, and which addresses didn\'t work so you can call them.</p>'],
       ['How do I print a roster?', '<p>Open the camp and tap <b>Rosters and sign-in sheets</b>. Tap <b>Save as PDF</b>, then <b>Print</b> in your phone\'s share menu. Signed waivers are there too.</p>'],
-      ['Is there a poster?', '<p>Yes. Open the camp and tap <b>Poster and QR code</b>. Parents point their phone\'s camera at the square to open your sign-up page.</p>'],
+      ['Is there a poster?', '<p>Yes, three. Open the camp, tap <b>Poster and QR code</b> and pick a design: a big ball, big dates, or one with tabs people can tear off. Choose the picture, and your club\'s colour or black only. They are drawn in lines, so they don\'t use much ink.</p><p>Parents point their phone\'s camera at the square to open your sign-up page.</p>'],
       ['How do I move a child to another group?', '<p>Open the child from <b>People</b> and tap <b>Move to another group</b>. You choose whether the price changes and whether the family gets an email.</p>']]],
     ['app', 'The app', [
       ['How do I put CampTally on my Home Screen?', '<p>On an iPhone, open this page in Safari, tap the Share button, then <b>Add to Home Screen</b>.</p>'],

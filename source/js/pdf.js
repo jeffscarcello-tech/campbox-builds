@@ -28,15 +28,18 @@
 
   function doc(o) {
     const W = o.landscape ? 792 : 612, H = o.landscape ? 612 : 792, M = 36, pages = []; let pg = null;
-    const d = { W, H, M, y: M, pages, width, fit, wrap,
+    const d = { W, H, M, y: M, pages, width, fit, wrap, odd: s => odd(tidy(s)),
       page() { pg = []; pages.push(pg); d.y = M; return d; },
-      text(x, y, s, size, t) { t = t || {}; s = t.max ? fit(s, size, t.max, t.b) : tidy(s); if (!s) return d; const w = width(s, size, t.b); if (t.mid) x -= w / 2; if (t.right) x -= w; if (odd(s)) { const p = inkPic(s, size, t.b, t.c, t.bg); if (p) { pg.push(['img', x, y - size * 1.1, p.w, p.h, p, s]); return d; } s = [...s].map(c => (has(c) ? c : '?')).join(''); } pg.push(['txt', x, y, s, size, !!t.b, t.c || '#000000']); return d; },
+      text(x, y, s, size, t) { t = t || {}; s = t.max ? fit(s, size, t.max, t.b) : tidy(s); if (!s) return d; const w = width(s, size, t.b); if (t.mid) x -= w / 2; if (t.right) x -= w; if (odd(s)) { const p = inkPic(s, size, t.b, t.c, t.bg); if (p) { pg.push(['img', x, y - size * 1.1, p.w, p.h, p, s]); return d; } s = [...s].map(c => (has(c) ? c : '?')).join(''); } pg.push(['txt', x, y, s, size, !!t.b, t.c || '#000000'].concat(t.sk || t.rot || t.out ? [{ sk: t.sk || 0, rot: (t.rot || 0) * Math.PI / 180, out: t.out || 0 }] : [])); return d; },
+      /* a filled shape */
+      poly(pts, c) { pg.push(['poly', pts, c]); return d; },
       box(x, y, w, h, c) { pg.push(['box', x, y, w, h, c]); return d; },
       line(x1, y1, x2, y2, w, c) { pg.push(['ink', [[[x1, y1], [x2, y2]]], w || 0.6, c || '#c9c4bb']); return d; },
       ink(lines, w, c) { pg.push(['ink', lines, w, c || '#14213d']); return d; },
       img(x, y, w, h, p) { pg.push(['img', x, y, w, h, p, '']); return d; },
       need(h) { if (d.y + h > H - M - 14) { d.page(); return true; } return false; },
       para(s, size, t) { t = t || {}; const x = t.x || M, m = t.w || W - 2 * M, lh = size * 1.35; for (const l of wrap(s, size, m, t.b)) { d.need(lh); d.text(x, d.y + size, l, size, t); d.y += lh; } d.y += t.gap === undefined ? 6 : t.gap; return d; },
+      /* text can lean (sk), turn left by rot degrees, or be hollow: white inside with a line of out points around it */
       /* cols: [heading, share of the width, bold]. Nothing is cut short: a phone number or who may pick up has to be there in full. ruled: tall empty rows to write in */
       table(cols, rows, t) {
         t = t || {}; const size = t.size || 9, pad = 4, sum = cols.reduce((a, c) => a + c[1], 0), ws = cols.map(c => c[1] / sum * (W - 2 * M)), lh = size * 1.25;
@@ -50,7 +53,7 @@
       },
       /* one page as a picture for the screen */
       svg(i) {
-        const n = v => +v.toFixed(2); return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Page ' + (i + 1) + ' of ' + pages.length + '"><rect width="' + W + '" height="' + H + '" fill="#fff"/>' + withFoot(i).map(m => (m[0] === 'txt' ? '<text x="' + n(m[1]) + '" y="' + n(m[2]) + '" font-size="' + m[4] + 'px" fill="' + m[6] + '"' + (m[5] ? ' font-weight="700"' : '') + '>' + U.esc(m[3]) + '</text>' : m[0] === 'box' ? '<rect x="' + n(m[1]) + '" y="' + n(m[2]) + '" width="' + n(m[3]) + '" height="' + n(m[4]) + '" fill="' + m[5] + '"/>' : m[0] === 'img' ? '<image x="' + n(m[1]) + '" y="' + n(m[2]) + '" width="' + n(m[3]) + '" height="' + n(m[4]) + '" href="' + m[5].data + '"/>' : m[1].map(l => '<polyline fill="none" stroke="' + m[3] + '" stroke-width="' + m[2] + '" stroke-linecap="round" stroke-linejoin="round" points="' + l.map(p => n(p[0]) + ',' + n(p[1])).join(' ') + '"/>').join(''))).join('') + '</svg>';
+        const n = v => +v.toFixed(2); const turn = m => { const t = m[7]; if (!t) return ' x="' + n(m[1]) + '" y="' + n(m[2]) + '" fill="' + m[6] + '"'; const c = Math.cos(t.rot), s = Math.sin(t.rot); return ' transform="matrix(' + [c, -s, s - t.sk * c, c + t.sk * s].map(v => +v.toFixed(4)).concat(n(m[1]), n(m[2])).join(' ') + ')"' + (t.out ? ' fill="#ffffff" stroke="' + m[6] + '" stroke-width="' + t.out + '" stroke-linejoin="round"' : ' fill="' + m[6] + '"'); }; return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Page ' + (i + 1) + ' of ' + pages.length + '"><rect width="' + W + '" height="' + H + '" fill="#fff"/>' + withFoot(i).map(m => (m[0] === 'txt' ? '<text' + turn(m) + ' font-size="' + m[4] + 'px"' + (m[5] ? ' font-weight="700"' : '') + '>' + U.esc(m[3]) + '</text>' : m[0] === 'poly' ? '<polygon fill="' + m[2] + '" points="' + m[1].map(p => n(p[0]) + ',' + n(p[1])).join(' ') + '"/>' : m[0] === 'box' ? '<rect x="' + n(m[1]) + '" y="' + n(m[2]) + '" width="' + n(m[3]) + '" height="' + n(m[4]) + '" fill="' + m[5] + '"/>' : m[0] === 'img' ? '<image x="' + n(m[1]) + '" y="' + n(m[2]) + '" width="' + n(m[3]) + '" height="' + n(m[4]) + '" href="' + m[5].data + '"/>' : m[1].map(l => '<polyline fill="none" stroke="' + m[3] + '" stroke-width="' + m[2] + '" stroke-linecap="round" stroke-linejoin="round" points="' + l.map(p => n(p[0]) + ',' + n(p[1])).join(' ') + '"/>').join(''))).join('') + '</svg>';
       },
       bytes: () => write(d, o, withFoot)
     };
@@ -65,6 +68,8 @@
     const pic = p => { if (!pics.has(p.data)) { const b = root.atob(p.data.split(',')[1]); pics.set(p.data, add('<< /Type /XObject /Subtype /Image /Width ' + p.pw + ' /Height ' + p.ph + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + b.length + ' >>\nstream\n' + b + '\nendstream')); } return pics.get(p.data); };
     d.pages.forEach((_, i) => {
       const used = {}, body = marks(i).map(m => {
+        if (m[0] === 'txt' && m[7]) { const t = m[7], c = Math.cos(t.rot), s = Math.sin(t.rot); return 'q ' + (t.out ? '1 1 1 rg ' + rgb(m[6]) + ' RG 1 j ' + t.out + ' w ' : rgb(m[6]) + ' rg ') + 'BT /' + (m[5] ? 'F2 ' : 'F1 ') + m[4] + ' Tf ' + (t.out ? '2 Tr ' : '') + [c, s, t.sk * c - s, t.sk * s + c].map(v => +v.toFixed(4)).concat(n(m[1]), n(H - m[2])).join(' ') + ' Tm (' + enc(m[3]) + ') Tj ET Q'; }
+        if (m[0] === 'poly') return rgb(m[2]) + ' rg ' + m[1].map((p, j) => n(p[0]) + ' ' + n(H - p[1]) + (j ? ' l' : ' m')).join(' ') + ' h f';
         if (m[0] === 'txt') return rgb(m[6]) + ' rg BT /' + (m[5] ? 'F2 ' : 'F1 ') + m[4] + ' Tf ' + n(m[1]) + ' ' + n(H - m[2]) + ' Td (' + enc(m[3]) + ') Tj ET';
         if (m[0] === 'box') return rgb(m[5]) + ' rg ' + n(m[1]) + ' ' + n(H - m[2] - m[4]) + ' ' + n(m[3]) + ' ' + n(m[4]) + ' re f';
         if (m[0] === 'img') { const k = pic(m[5]); used['I' + k] = k; return 'q ' + n(m[3]) + ' 0 0 ' + n(m[4]) + ' ' + n(m[1]) + ' ' + n(H - m[2] - m[4]) + ' cm /I' + k + ' Do Q'; }

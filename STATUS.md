@@ -5,11 +5,11 @@ Last updated: 2026-12-23
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t4 | ct-20261223c (0.3.2) | `/api/health` |
+| `camptallytest.shotpulse.app` | t4 | ct-20261223d (0.3.3) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t1 | - | open the address |
 | Live | not created, needs a yes in stage 4 | - | - |
 
-Next: a new date letter, 0.3.3 for a fix or 0.4.0 for stage 4. Worker code t5, updater t2.
+Next: a new date letter, 0.3.4 for a fix or 0.4.0 for stage 4. Worker code t5, updater t2.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -21,9 +21,11 @@ Next: a new date letter, 0.3.3 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - **Stage 1:** sign-in, clubs, making and copying camps, the parent page with a signed waiver, spot limits and waitlist.
 - **Stage 2:** who paid and who owes, Mark paid, part payments, waitlist offers, taking a child out and back in, Excel export.
 - **Stage 3:** confirmation, offer and group emails; camp day check-in and sign-out with no signal; helpers; rosters and waivers as PDF; poster and QR code; moving a child to another group; clean-up dates with a warning email.
-- Tested: all 35 suites (448 server checks, every screen at 7 sizes in light and dark), PDFs opened by separate readers, QR codes read back, and 55 checks on the real site.
+- Tested: all 36 suites (448 server checks, every screen at 7 sizes in light and dark), PDFs opened by separate readers, QR codes read back, and 55 checks on the real site.
 - The owner confirmed on an iPhone: sign-in codes arrive, and Save as PDF opens the share menu.
 - **Fixed in 0.3.1 after the owner's first try:** they got stuck in the preview of a camp with no group, and Camp day didn't say why it was empty.
+- **Fixed in 0.3.2 after the owner's photo:** the bottom bar was cut off and the top was blurred in the Home Screen app. The top needs the icon taken off and added again.
+- **New in 0.3.3:** three poster designs. Printed pictures of them were read by a separate QR reader, tear-off tabs included.
 - Not tested: a real confirmation email arriving, the rest on a real iPhone (Text, Email and Call buttons, a gym with no signal), printing on paper, the Excel file in Excel or Numbers.
 - Seen once in stage 1 and not explained: a saved sign-up whose "you're in" page never loaded. Not seen since; the page now asks again after 8 seconds.
 
@@ -31,6 +33,8 @@ Next: a new date letter, 0.3.3 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
+- Take the CampTally icon off the Home Screen and add it again from Safari, then check the top and bottom bars. Print one poster.
+- CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: offer a message for its own project.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Say yes to stage 4, and separately to the live site when it is asked for.
 - Whether to add the test site to the weekly app health check.

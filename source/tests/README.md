@@ -5,9 +5,9 @@
 | Suite | What it checks |
 |---|---|
 | `server.test.mjs` | The real Worker code on a stand-in database: sign-in, camps, sign-up, 20 at once for 3 spots, spam, waivers, health notes, clean-up, the updater, and one organizer trying every route of another |
-| `browser/flow.mjs` | Real taps: make a camp, sign up a family, double tap, lost signal, long waiver, offline, updating from an older build, every leftover button |
+| `browser/flow.mjs` | Real taps: make a camp, sign up a family, double tap, lost signal, long waiver, offline, updating from an older build, every leftover button, and the iPhone Home Screen app when iOS starts it short |
 | `browser/list.mjs` | Real taps for the list: Mark paid, Undo, part payments, two phones at once, offers and the parent's answer, 48 hours, and the Excel file opened by a separate reader (needs Python with `openpyxl`) |
-| `browser/day.mjs` | A first camp step by step, camp day on several phones with no signal and lost answers, other days, helpers, emails, and every PDF, the poster and the QR code |
+| `browser/day.mjs` | A first camp step by step, camp day on several phones with no signal and lost answers, other days, helpers, emails, and every PDF, and the posters: every design with short, long and crowded camps, nothing cut off or overlapping, and a limit on ink |
 | `browser/tour.mjs` | Every screen and pop-up at 7 sizes, light and dark, long names, nothing in the list, Largest text, with a pretend notch. Fails if an amount is cut short. Add `shots` for pictures |
 | `browser/a11y.mjs` | Tap sizes, contrast and button names |
 | `browser/big.mjs` | 200 athletes on a phone, a 200-child camp day, 20 pages racing for 3 spots, a second coach looking in |

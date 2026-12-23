@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261223d (0.3.3), 2026-12-23.** Three new poster designs (big ball, big dates, tear-off tabs) with a picture for the sport, in the club's colour or black only. Line drawings, so about half the ink of the old one.
 - **ct-20261223c (0.3.2), 2026-12-23.** iPhone Home Screen app: a solid status bar, so iOS no longer blurs the top or starts the app short (read only when the icon is added), and with an older icon the tabs stay whole above the strip iOS leaves.
 - **ct-20261223b (0.3.1), 2026-12-23.** A first camp is easier to get going: one next step on the camp page, a preview that says it is one, **Add a child** for the organizer, and Camp day says what is missing. Camp day also looks again each time its tab is tapped.
 - **ct-20261223a (0.3.0), 2026-12-23, Worker code t4.** Emails, camp day with no signal, helpers, rosters and waivers as PDF, poster and QR code, moving a child to another group, clean-up with a warning.
@@ -55,6 +56,7 @@ Worker code (`source/workers/`) does not go through GitHub. It is uploaded throu
 - **Group messages** go once to each address, however many kids they have. The number on the button must match the number the server counts, or nothing is sent.
 - **Camp day** (`source/js/campday.js`) keeps the day's list on the phone. Each tap is saved there first and sent when there is signal. For each child the newest tap wins, in and out apart, whatever order they arrive in.
 - **Helpers** see only camp day, plus payments or health notes if the organizer allows it.
+- **Posters** (`source/js/poster.js`): `MAKE` has the three designs, `DRAW` works out the pictures as lines. Everything stays 18 points from the paper's edge, and words shrink to fit before anything is left out. Design and ink are remembered on the phone, the picture per camp.
 - **PDFs** are made on the phone (`source/js/pdf.js`, no library) and handed to the share menu. Rosters say "See health notes", never what they are.
 - **Clean-up.** The families' details go 12 months after camp (1, 3, 6, 12 or 24 can be picked), after an email 14 days before. The camp's own setup stays so it can be copied next year.
 - **The parent's private link** is stored only as a fingerprint, so a copy of the database doesn't give the links away.
