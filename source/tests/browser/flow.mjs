@@ -137,6 +137,8 @@ part('short screen', async () => {
   await win.goto(s2.url + '/'); await win.waitForSelector('#siEmail'); T.eq(await win.evaluate(() => { const c = document.documentElement; scrollTo(0, 400); return [c.getBoundingClientRect().height === innerHeight, scrollY, getComputedStyle(c).overflowY]; }), [true, 0, 'hidden'], 'the app fills the installed window and does not scroll as a whole'); await inst.close();
   /* the root is a full screen tall in the installed app only: that is what makes iOS give the full height */
   T.check(/status-bar-style" content="default"/.test(await (await fetch(s2.url + '/')).text()), 'the status bar is a solid one, so iOS does not blur the top');
+  /* the address for adding the icon: never answered from a saved, older copy of the page */
+  const own = /const OWN = \/(.+)\/;/.exec(await (await fetch(s2.url + '/sw.js')).text()); T.eq(['/', '/index.html'].map(p => new RegExp(own[1]).test(p)), [true, false], '/index.html always comes from the server'); T.check(/status-bar-style" content="default"/.test(await (await fetch(s2.url + '/index.html')).text()), 'and is the same app');
   for (const page of ['/', '/c/' + w.plain.camp.slug]) { const h = await (await fetch(s2.url + page)).text(); T.check(/@media screen and \(display-mode:\s*standalone\)[^{]*\{[^}]*min\(100vh/.test(h), 'the full-screen rule is in ' + (page === '/' ? 'the app' : 'the sign-up page')); }
 });
 for (const [n, f] of parts) if (!only || only === n) { console.log(n); try { await f(); } catch (e) { T.check(false, n + ' stopped: ' + String(e.stack || e).slice(0, 900)); } }

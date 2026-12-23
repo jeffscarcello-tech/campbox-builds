@@ -34,8 +34,9 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
-- Check the top bar on the iPhone after updating to 0.3.5. Print one poster.
-- CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project.
+- The top was still blurry on 0.3.5. Replaying the steps they were given showed Safari hands over its saved old page, so the new icon most likely took the old setting. Next: take the icon off, add it again from `/index.html`, and say whether Settings still shows "Is the top blurry?". If that card is gone and the blur is not, the cause is something else: ask for a screenshot and the iOS version.
+- Print one poster.
+- CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Say yes to stage 4, and separately to the live site when it is asked for.
 - Whether to add the test site to the weekly app health check.

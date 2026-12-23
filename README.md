@@ -22,6 +22,8 @@ From iOS 26, a Home Screen app gets a blur over its top unless both of these are
 1. The status bar is a solid one: `apple-mobile-web-app-status-bar-style` is `default`, never `black-translucent`. iOS reads it only when the icon is added.
 2. Four points down, in the middle, there is a `fixed` or `sticky` box at least 90% as wide as the screen, more than 10 px tall, with a solid `background-color` and no `backdrop-filter`. `theme-color` does nothing here.
 
+**Always add the icon from `/index.html`.** Safari opens `/` from the copy it saved on an earlier visit, so an icon added from there can take the old page's setting and keep it for good. That is how the owner's re-added icon most likely stayed see-through. `/index.html` is never answered from the saved copy, and the icon still opens `/`. How to tell: Settings shows "Is the top blurry?" only on an old icon.
+
 `.top` is that box, and `#edge` stands in on screens with no top bar. This page never scrolls as a whole, so `nudge()` in `ui.js` moves it 1 px and back as the app opens, to make iOS look. The rule comes from WebKit's code as written up at github.com/rexdotsh/ios-pwa-top-blur. `edge()` in `tour.mjs` checks it on every screen, but the blur itself only shows on a real iPhone.
 
 ## Folders
