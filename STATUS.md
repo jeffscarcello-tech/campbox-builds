@@ -37,7 +37,8 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Print one poster.
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
-- Say yes to stage 4, and separately to the live site when it is asked for.
+- **Stage 4 has a yes for the security check only.** It has not run yet: the claude-security skill needs Dynamic workflows, turned on in `.claude/settings.json`, and a session started after that. Run it on the whole repo at medium effort, then fix what it finds, with a test for each fix.
+- Inviting coaches needs its own yes, and so does the live site.
 - Whether to add the test site to the weekly app health check.
 
 ## To find out before the trial
