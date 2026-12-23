@@ -16,7 +16,11 @@
 <style>
 /*__CSS__*/
 #app{position:fixed;inset:0;background:var(--bg);max-width:720px;margin:0 auto;display:flex;flex-direction:column;padding-left:var(--sal);padding-right:var(--sar)}
-.top{flex:none;padding:calc(var(--sat) + 8px) 16px 8px;display:flex;align-items:center;gap:10px;min-height:56px}
+/* pinned, solid and as wide as the screen: without such a bar 4 px down, iOS 26 and later blur the top of a Home Screen app. #edge stands in
+   on screens with no top bar, and before the first one is drawn */
+.top{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 calc(50% - 50vw);flex:none;padding:calc(var(--sat) + 8px) calc(50vw - 50% + 16px) 8px;display:flex;align-items:center;gap:10px;min-height:56px}
+#edge{position:fixed;top:0;left:0;right:0;height:calc(var(--sat) + 12px);background:var(--bg);pointer-events:none}#app:has(.top)~#edge{display:none}
+:root.nudge{overflow:auto!important;height:auto!important}:root.nudge body{overflow:visible!important;height:calc(100vh + 2px)!important}
 .top h1{flex:1 0 auto;margin:0;font-size:22px;font-weight:900;letter-spacing:-.03em;white-space:nowrap}
 .top h1 b,.logo h1 b{color:var(--acc)}
 .tlogo{flex:none;width:34px;height:34px;border-radius:9px;display:block}
@@ -85,6 +89,7 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="edge" aria-hidden="true"></div>
 <div id="banner"><span id="bannerTx"></span><button id="bannerGo">Update now</button></div>
 <div id="toast" role="status"></div>
 <div id="sheet"><div id="sheetBox" role="dialog" aria-modal="true" aria-label="Details"><div id="shHead"><h3 id="shT" tabindex="-1"></h3><button id="shX" class="shx" aria-label="Close">✕</button></div><div id="sheetBody"></div><div id="keep" hidden><b>Throw away your changes?</b><div class="row"><button class="btn" id="kpNo">Throw away</button><button class="btn pri" id="kpYes">Keep editing</button></div></div></div></div>

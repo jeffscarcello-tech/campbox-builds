@@ -19,6 +19,16 @@
   function shortScreen() { const root = document.documentElement, sat = parseFloat(getComputedStyle(root).getPropertyValue('--sat')) || 0, g = screen.height - innerHeight; root.classList.toggle('short', navigator.standalone === true && innerHeight > innerWidth && sat >= 20 && g >= 20 && g <= 70); }
   shortScreen(); addEventListener('resize', shortScreen); addEventListener('pageshow', shortScreen);
 
+  /* a see-through status bar takes up room at the top of an upright Home Screen app, a solid one doesn't: that tells an old icon from a new one */
+  const oldIcon = () => navigator.standalone === true && innerHeight > innerWidth && (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0) >= 20;
+  /* iOS looks for the bar at the top again when the page scrolls, and this page never does: so move it 1 px and back as the app opens.
+     Nothing is seen to move, because #app is pinned */
+  let nudging = 0; function nudge() {
+    const root = document.documentElement; if (nudging || navigator.standalone !== true || oldIcon() || innerHeight < innerWidth || document.hidden || scrollY > 0 || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
+    nudging = 1; root.classList.add('nudge'); void root.offsetHeight; scrollTo(0, 1); requestAnimationFrame(() => { scrollTo(0, 0); requestAnimationFrame(() => { root.classList.remove('nudge'); nudging = 0; }); });
+  }
+  const nudges = () => { setTimeout(nudge, 60); setTimeout(nudge, 400); }; addEventListener('pageshow', nudges); new MutationObserver(nudges).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); document.addEventListener('visibilitychange', () => { if (!document.hidden) nudges(); });
+
   let toastT; function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.toggle('top', isOpen()); t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, ms || 2600); }
 
   /* ---------- pop-ups. The X, a tap outside and Escape only ever close: they never send, create or delete. If something was
@@ -67,5 +77,5 @@
   async function api(method, path, body) { const r = await U.fetchJson(path[0] === '/' ? path : '/api/o/' + org().id + '/' + path, { method, body }, st.token); if (r._status === 401 && r.error === 'signed_out') { CT.app.signedOut(); throw new Error('signed_out'); } return r; }
   const MSG = { slow_down: 'Too many tries. Wait a little and try again.', not_allowed: 'Only the organizer can do that.', too_many: 'That is as many as fit.', not_found: 'That is not there any more.', server: 'Something went wrong. Try again.', too_big: 'That is too big.' };
   const msg = r => MSG[r.error] || 'Something went wrong. Try again.';
-  CT.ui = { $, $$, st: () => st, reset() { const keep = { theme: st.theme, text: st.text }; st = Object.assign(fresh(), keep); save(); }, save, applyTheme, toast, sheet, closeSheet, isOpen, ask, F, wireForm, busy, org, api, msg, download: U.download };
+  CT.ui = { oldIcon, $, $$, st: () => st, reset() { const keep = { theme: st.theme, text: st.text }; st = Object.assign(fresh(), keep); save(); }, save, applyTheme, toast, sheet, closeSheet, isOpen, ask, F, wireForm, busy, org, api, msg, download: U.download };
 })();

@@ -2,6 +2,13 @@
 // Run: node source/tests/browser/tour.mjs "app light"   (app, day, new or parent, light or dark; add shots to save pictures)
 import { chromium, site, buildTo, phone, tally } from '../kit.mjs'; import { world, dayWorld, coach, fresh, FRESH, SIZES, safe, setSafe, APP, DAY, PARENT } from './views.mjs';
 const arg = process.argv[2] || 'app light', theme = /dark/.test(arg) ? 'dark' : 'light', pics = /shots/.test(process.argv.join(' ')), T = tally('tour ' + arg), b = await chromium.launch(), { s, w } = await (/^day/.test(arg) ? dayWorld() : /^new/.test(arg) ? site(buildTo('main')).then(s => ({ s })) : world()); let n = 0;
+/* iPhone Home Screen app: iOS leaves the top sharp only if the thing 4 px down in the middle is a pinned, solid bar as wide as the screen
+   (WebKit's rules, see "The top of the iPhone app" in README.md). A pop-up lies over it: iOS keeps the bar it already found. */
+const edge = () => {
+  /* iOS looks through "takes no taps" */ const all = new CSSStyleSheet(); all.replaceSync('*{pointer-events:auto!important}'); document.adoptedStyleSheets = [all]; let e = document.elementsFromPoint(innerWidth / 2, 4).filter(x => !x.closest('#sheet'))[0]; document.adoptedStyleSheets = []; const from = e && (e.id || e.className || e.tagName);
+  while (e && !/fixed|sticky/.test(getComputedStyle(e).position)) e = e.parentElement; if (!e) return 'nothing pinned at the top (' + from + ')'; const c = getComputedStyle(e), r = e.getBoundingClientRect(), name = e.id || e.className, rgb = (c.backgroundColor.match(/[\d.]+/g) || []).map(Number);
+  if (r.width < 0.9 * (innerWidth - 8)) return name + ' is not the full width'; if (r.height <= 10) return name + ' is too thin'; if (r.height > innerHeight * 0.9) return 'only the whole page is pinned, not a bar (' + name + ')'; if (rgb.length === 4 && rgb[3] < 0.75) return name + ' is see-through'; if (+c.opacity < 1 || (c.backdropFilter && c.backdropFilter !== 'none')) return name + ' is not solid'; return '';
+};
 export const measure = ([sat, sab, side]) => {
   const vw = innerWidth, vh = innerHeight, bad = [], sh = document.querySelector('#sheet'), open = sh && sh.style.display === 'flex', app = document.querySelector('#app'), root = open ? sh : app || document.body, txt = e => '"' + (e.getAttribute('aria-label') || e.textContent || e.id || e.className).trim().slice(0, 24) + '"', seen = e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
   if (document.scrollingElement.scrollWidth > vw + 1) bad.push('page scrolls sideways');
@@ -23,7 +30,7 @@ export const measure = ([sat, sab, side]) => {
 async function walk(pg, views, k, tag) { const i = /largest/.test(tag) ? 1 : 0;
   for (const [name, go] of views) {
     await pg.setViewportSize({ width: 393, height: 852 }); await go(pg, k, i); await pg.waitForLoadState('networkidle');
-    for (const [W, H] of SIZES) { await pg.setViewportSize({ width: W, height: H }); await setSafe(pg, W, H); await pg.waitForTimeout(20); const r = await pg.evaluate(measure, safe(W, H)); n++; T.check(!r.length, tag + ', ' + name + ' at ' + W + 'x' + H + ': ' + r.join(' | '));
+    for (const [W, H] of SIZES) { await pg.setViewportSize({ width: W, height: H }); await setSafe(pg, W, H); await pg.waitForTimeout(20); const r = await pg.evaluate(measure, safe(W, H)); if (!/^parent/.test(tag)) { const t = await pg.evaluate(edge); T.check(!t, tag + ', ' + name + ' at ' + W + 'x' + H + ': iOS would blur the top: ' + t); } n++; T.check(!r.length, tag + ', ' + name + ' at ' + W + 'x' + H + ': ' + r.join(' | '));
       const end = await pg.evaluate(sab => { const e = document.querySelector('#sheet'); if (!e || e.style.display !== 'flex' || !document.querySelector('#keep').hidden) return 0; const q = document.querySelector('#sheetBody'), t = q.scrollTop; q.scrollTop = 1e6; const l = [...q.querySelectorAll('button,a,input')].filter(x => x.offsetParent).pop(), o = l ? l.getBoundingClientRect().bottom - (innerHeight - sab) : 0; q.scrollTop = t; return o; }, safe(W, H)[1]); T.check(end <= 1, tag + ', ' + name + ' at ' + W + 'x' + H + ': last button under the home bar by ' + end);
       if (pics && [375, 852, 1280].includes(W)) await pg.shot('tour-' + tag.replace(/\W+/g, '-') + '-' + name.replace(/\W+/g, '-') + '-' + W); }
   }

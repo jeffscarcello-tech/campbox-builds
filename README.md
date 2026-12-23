@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261223f (0.3.5), 2026-12-23.** The other half of the blurry top on iPhones: the top bar is now pinned, solid and as wide as the screen on every screen, which is what iOS looks for before it leaves its blur out. Settings spots an old Home Screen icon and says how to replace it.
 - **ct-20261223e (0.3.4), 2026-12-23.** The web address on the poster's tear-off tabs is always whole.
 - **ct-20261223d (0.3.3), 2026-12-23.** Three new poster designs (big ball, big dates, tear-off tabs) with a picture for the sport, in the club's colour or black only. Line drawings, so about half the ink of the old one.
 - **ct-20261223c (0.3.2), 2026-12-23.** iPhone Home Screen app: a solid status bar, so iOS no longer blurs the top or starts the app short (read only when the icon is added), and with an older icon the tabs stay whole above the strip iOS leaves.
@@ -15,6 +16,13 @@ This repo is public. No keys, passwords, real names, emails or anything about re
 - **ct-20261222c (0.1.2), 2026-12-22, Worker code t2.** A lost reply after signing up no longer leaves a parent waiting; Cloudflare may not add its counting script to pages.
 - **ct-20261222b (0.1.1), 2026-12-22.** Logo picked: Huddle 6 in navy, with navy buttons in light and gold in dark.
 - **ct-20261222a (0.1.0), 2026-12-22.** First test build: sign-in, clubs, camps, the parent sign-up page and a read-only People list. Worker code t1.
+
+## The top of the iPhone app
+From iOS 26, a Home Screen app gets a blur over its top unless both of these are true:
+1. The status bar is a solid one: `apple-mobile-web-app-status-bar-style` is `default`, never `black-translucent`. iOS reads it only when the icon is added.
+2. Four points down, in the middle, there is a `fixed` or `sticky` box at least 90% as wide as the screen, more than 10 px tall, with a solid `background-color` and no `backdrop-filter`. `theme-color` does nothing here.
+
+`.top` is that box, and `#edge` stands in on screens with no top bar. This page never scrolls as a whole, so `nudge()` in `ui.js` moves it 1 px and back as the app opens, to make iOS look. The rule comes from WebKit's code as written up at github.com/rexdotsh/ios-pwa-top-blur. `edge()` in `tour.mjs` checks it on every screen, but the blur itself only shows on a real iPhone.
 
 ## Folders
 | Folder | What |

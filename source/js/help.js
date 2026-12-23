@@ -50,6 +50,7 @@
       ['How do I move a child to another group?', '<p>Open the child from <b>People</b> and tap <b>Move to another group</b>. You choose whether the price changes and whether the family gets an email.</p>']]],
     ['app', 'The app', [
       ['How do I put CampTally on my Home Screen?', '<p>On an iPhone, open this page in Safari, tap the Share button, then <b>Add to Home Screen</b>.</p>'],
+      ['Why is the top of the app blurry?', '<p>The icon was added with an older version. Take it off your Home Screen, open CampTally in Safari, reload the page, then add it again. You sign in again, and your camps are still there.</p>'],
       ['How do I get the newest version?', '<p>A banner shows when one is ready. You can also tap <b>Check for updates</b> in Settings.</p>'],
       ['How do I make the text bigger?', '<p>In <b>Settings</b>, under Look, choose Large or Largest.</p>'],
       ['What does a backup hold?', '<p>All your camps, sign-ups, payments and signed waivers, without health notes or camp day check-ins. Restoring adds copies as drafts and never replaces anything. Keep the file private, because it has families\' details in it.</p>'],
