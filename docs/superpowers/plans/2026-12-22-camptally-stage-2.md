@@ -23,14 +23,14 @@
 | A child taken out after paying | Shows as overpaid until a refund is recorded | Nothing changes hands in the app |
 
 ## Tasks
-- [ ] **1. Server: payments.** `POST people/:kid/paid`, `POST people/:kid/pays`, `DELETE people/:kid/pays/:pay`. Family totals on the list.
-- [ ] **2. Server: waitlist and spots.** `POST people/:kid/spot` with `do` = offer, yes, back, out, in, wait. Parent answer at `POST /api/p/<link>/offer`. Offers run out on the 5-minute timer. Old databases get the new columns.
-- [ ] **3. Server: Excel rows, backup and restore with payments.** `GET camps/:camp/export`.
-- [ ] **4. People screen.** Totals, filters, one-tap paid with Undo, search by parent, open-spot note, person page with payments and spot buttons.
-- [ ] **5. Excel file.** Kids, Families and Payments sheets. Opened by a separate reader in the tests.
-- [ ] **6. Parent page.** What is paid and what is left, and a Yes or No to an offered spot.
-- [ ] **7. Help, tests at every size, pictures looked at.**
-- [ ] **8. Test site.** Worker t3, build 0.2.0, real-site check, `STATUS.md`, `README.md`.
+- [x] **1. Server: payments.** `POST people/:kid/paid`, `POST people/:kid/pays`, `DELETE people/:kid/pays/:pay`. Family totals on the list.
+- [x] **2. Server: waitlist and spots.** `POST people/:kid/spot` with `do` = offer, yes, back, out, in, wait. Parent answer at `POST /api/p/<link>/offer`. Offers run out on the 5-minute timer. Old databases get the new columns.
+- [x] **3. Server: Excel rows, backup and restore with payments.** `GET camps/:camp/export`.
+- [x] **4. People screen.** Totals, filters, one-tap paid with Undo, search by parent, open-spot note, person page with payments and spot buttons.
+- [x] **5. Excel file.** Kids, Families and Payments sheets. Opened by a separate reader in the tests.
+- [x] **6. Parent page.** What is paid and what is left, and a Yes or No to an offered spot.
+- [x] **7. Help, tests at every size, pictures looked at.**
+- [x] **8. Test site.** Worker t3, build 0.2.0, real-site check, `STATUS.md`, `README.md`.
 
 ## Likely to bite, each with a test
 1. Two phones mark the same family paid at the same moment: one payment.
