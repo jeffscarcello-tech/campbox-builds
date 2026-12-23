@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f3ef">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="CampTally">
 <meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="/manifest.webmanifest?v=__BUILD__">
@@ -15,7 +15,7 @@
 <title>CampTally</title>
 <style>
 /*__CSS__*/
-#app{position:fixed;inset:0;height:var(--ah,auto);max-width:720px;margin:0 auto;display:flex;flex-direction:column;padding-left:var(--sal);padding-right:var(--sar)}
+#app{position:fixed;inset:0;background:var(--bg);max-width:720px;margin:0 auto;display:flex;flex-direction:column;padding-left:var(--sal);padding-right:var(--sar)}
 .top{flex:none;padding:calc(var(--sat) + 8px) 16px 8px;display:flex;align-items:center;gap:10px;min-height:56px}
 .top h1{flex:1 0 auto;margin:0;font-size:22px;font-weight:900;letter-spacing:-.03em;white-space:nowrap}
 .top h1 b,.logo h1 b{color:var(--acc)}
@@ -27,13 +27,14 @@
 .av.fc{overflow:hidden}.av.fc svg{width:100%;height:100%;display:block}
 .main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:8px 16px 24px}
 .tabs{flex:none;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(var(--sab) + 6px);margin:0 calc(var(--sar)*-1) 0 calc(var(--sal)*-1);padding-left:calc(var(--sal) + 6px);padding-right:calc(var(--sar) + 6px)}
+:root.short{background:var(--card)}:root.short .tabs{padding-bottom:6px}
 .tab{flex:1 1 0;min-width:0;min-height:52px;border:0;background:none;color:var(--dim);font-weight:700;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px;padding:0}
 .tab svg{width:24px;height:24px;flex:none}
 .tab[aria-current=true]{color:var(--acc)}
 #banner{position:fixed;left:calc(var(--sal) + 12px);right:calc(var(--sar) + 12px);max-width:696px;margin:0 auto;top:calc(var(--sat) + 8px);z-index:50;background:var(--acc);color:var(--onacc);border-radius:14px;padding:6px 6px 6px 14px;display:none;align-items:center;gap:10px;font-weight:700;box-shadow:0 6px 24px #0006}
 #banner span{flex:1;min-width:0}
 #banner button{flex:none;border:0;border-radius:10px;background:var(--onacc);color:var(--acc);font-weight:800;min-height:44px;padding:0 14px}
-#sheet{position:fixed;inset:0;height:var(--ah,auto);z-index:40;background:#0009;display:none;align-items:flex-end}
+#sheet{position:fixed;inset:0;z-index:40;background:#0009;display:none;align-items:flex-end}
 #sheetBox{width:100%;max-width:720px;margin:0 auto;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;position:relative;overflow:hidden;background:var(--card);border-radius:20px 20px 0 0;animation:up .18s ease-out}
 @keyframes up{from{transform:translateY(24px);opacity:.4}}
 @media (prefers-reduced-motion:reduce){#sheetBox{animation:none}}

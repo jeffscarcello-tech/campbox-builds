@@ -11,9 +11,13 @@
     document.documentElement.dataset.theme = t; document.documentElement.dataset.text = st.text || ''; $('meta[name=theme-color]').content = t === 'dark' ? '#11100e' : '#f5f3ef';
   }
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-  /* iPhone Home Screen app: iOS can report the page 20 to 70 points shorter than the screen, which leaves a strip under the tabs */
-  function fullHeight() { const g = screen.height - innerHeight, on = navigator.standalone === true && innerHeight > innerWidth && g >= 20 && g <= 70; document.documentElement.style.setProperty('--ah', on ? screen.height + 'px' : 'auto'); }
-  fullHeight(); addEventListener('resize', fullHeight); addEventListener('pageshow', fullHeight);
+  /* iPhone Home Screen app. The status bar is an ordinary solid one ("default" in index.html): a see-through one makes iOS blur the top
+     of the app and start it one status bar short. iOS reads that only when the icon is added, so an older icon still starts short:
+     nothing is drawn below innerHeight, so never lay anything out past it. The root's height in base.css makes iOS give the full
+     height, usually within a second. Until then the tabs sit just above the strip, need no room for the home bar, and the strip
+     takes their colour. With the solid bar the page starts below it, --sat is 0 and nothing is short. */
+  function shortScreen() { const root = document.documentElement, sat = parseFloat(getComputedStyle(root).getPropertyValue('--sat')) || 0, g = screen.height - innerHeight; root.classList.toggle('short', navigator.standalone === true && innerHeight > innerWidth && sat >= 20 && g >= 20 && g <= 70); }
+  shortScreen(); addEventListener('resize', shortScreen); addEventListener('pageshow', shortScreen);
 
   let toastT; function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.toggle('top', isOpen()); t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, ms || 2600); }
 

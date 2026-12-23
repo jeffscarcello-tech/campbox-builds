@@ -13,6 +13,7 @@
 <style>
 /*__CSS__*/
 html,body{height:auto;min-height:100%}
+@media screen and (display-mode:standalone),screen and (display-mode:fullscreen){html,body{height:auto;min-height:min(100vh,calc(100dvh + env(safe-area-inset-top,0px)));overflow:visible}}
 body{overscroll-behavior:auto}
 #pv{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:10px;background:#101010;color:#fff;padding:calc(var(--sat) + 6px) calc(var(--sar) + 16px) 6px calc(var(--sal) + 16px);font-weight:700}
 #pv span{flex:1;min-width:0}#pv button{flex:none;min-height:44px;border:0;border-radius:12px;background:#fff;color:#101010;font-weight:800;padding:0 16px}

@@ -5,6 +5,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 body{overscroll-behavior:none}
+/* installed on a Home Screen: a root as tall as the whole screen makes iOS give the app all of it (100% leaves an older icon one status bar short) */
+@media screen and (display-mode:standalone),screen and (display-mode:fullscreen){html,body{height:min(100vh,calc(100dvh + env(safe-area-inset-top,0px)));overflow:hidden}}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
