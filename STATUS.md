@@ -5,11 +5,11 @@ Last updated: 2026-12-23
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t4 | ct-20261223d (0.3.3) | `/api/health` |
+| `camptallytest.shotpulse.app` | t4 | ct-20261223e (0.3.4) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t1 | - | open the address |
 | Live | not created, needs a yes in stage 4 | - | - |
 
-Next: a new date letter, 0.3.4 for a fix or 0.4.0 for stage 4. Worker code t5, updater t2.
+Next: a new date letter, 0.3.5 for a fix or 0.4.0 for stage 4. Worker code t5, updater t2.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -25,7 +25,7 @@ Next: a new date letter, 0.3.4 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - The owner confirmed on an iPhone: sign-in codes arrive, and Save as PDF opens the share menu.
 - **Fixed in 0.3.1 after the owner's first try:** they got stuck in the preview of a camp with no group, and Camp day didn't say why it was empty.
 - **Fixed in 0.3.2 after the owner's photo:** the bottom bar was cut off and the top was blurred in the Home Screen app. The top needs the icon taken off and added again.
-- **New in 0.3.3:** three poster designs. Printed pictures of them were read by a separate QR reader, tear-off tabs included.
+- **New in 0.3.3 and 0.3.4:** three poster designs. Printed pictures of them were read by a separate QR reader, tear-off tabs included.
 - Not tested: a real confirmation email arriving, the rest on a real iPhone (Text, Email and Call buttons, a gym with no signal), printing on paper, the Excel file in Excel or Numbers.
 - Seen once in stage 1 and not explained: a saved sign-up whose "you're in" page never loaded. Not seen since; the page now asks again after 8 seconds.
 

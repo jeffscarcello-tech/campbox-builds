@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261223e (0.3.4), 2026-12-23.** The web address on the poster's tear-off tabs is always whole.
 - **ct-20261223d (0.3.3), 2026-12-23.** Three new poster designs (big ball, big dates, tear-off tabs) with a picture for the sport, in the club's colour or black only. Line drawings, so about half the ink of the old one.
 - **ct-20261223c (0.3.2), 2026-12-23.** iPhone Home Screen app: a solid status bar, so iOS no longer blurs the top or starts the app short (read only when the icon is added), and with an older icon the tabs stay whole above the strip iOS leaves.
 - **ct-20261223b (0.3.1), 2026-12-23.** A first camp is easier to get going: one next step on the camp page, a preview that says it is one, **Add a child** for the organizer, and Camp day says what is missing. Camp day also looks again each time its tab is tapped.
