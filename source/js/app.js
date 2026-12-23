@@ -5,17 +5,17 @@
   const APP = { build: '__BUILD__', label: '__LABEL__', support: 'support@shotpulse.app' };
   let view = 'camps';
   const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
-  const ICON = { camps: svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="M9 15l2 2 4-4"/>'), people: svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/>'), settings: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>') };
-  const TABS = [['camps', 'Camps'], ['people', 'People'], ['settings', 'Settings']];
-  const page = { camps: () => CT.camps, people: () => CT.people, settings: () => CT.settings, help: () => CT.help };
+  const ICON = { camps: svg('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>'), people: svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/>'), day: svg('<rect x="5" y="4" width="14" height="17" rx="3"/><path d="M9 4V3h6v1M8.5 12.5l2.5 2.5 4.5-5"/>'), settings: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>') };
+  const TABS = [['camps', 'Camps'], ['people', 'People'], ['day', 'Camp day'], ['settings', 'Settings']];
+  const page = { camps: () => CT.camps, people: () => CT.people, day: () => CT.day, settings: () => CT.settings, help: () => CT.help };
   const mark = '<img class="tlogo" src="/icon.svg?v=' + APP.build + '" alt="">';
   function render(top) {
     const app = $('#app'), s = st();
     if (!s.token) { app.innerHTML = signInHtml(); return bindSignIn(); }
     if (!s.orgs.length) { app.innerHTML = firstHtml(); return bindFirst(); }
-    const p = page[view](), key = view + ':' + (p.key ? p.key() : ''), om = $('#main'), keep = !top && om && render.k === key ? om.scrollTop : 0, nm = (s.user && s.user.name) || '';
+    if (view === 'day' && !CT.day.can()) view = 'camps'; const p = page[view](), key = view + ':' + (p.key ? p.key() : ''), om = $('#main'), keep = !top && om && render.k === key ? om.scrollTop : 0, nm = (s.user && s.user.name) || '';
     app.innerHTML = '<div class="top">' + mark + '<h1>Camp<b>Tally</b></h1>' + (view === 'help' ? '' : '<button class="thelp" id="tHelp" aria-label="Help">?</button>') + '<button class="me" id="tMe" aria-label="You' + (nm ? ', ' + U.esc(nm) : '') + '">' + avatar(34) + (nm ? '<span class="nm">' + U.esc(nm) + '</span>' : '') + '</button></div><main class="main" id="main">' + p.html() + '</main><nav class="tabs" aria-label="Main">' +
-      TABS.map(t => '<button class="tab" data-v="' + t[0] + '" aria-current="' + (view === t[0]) + '">' + ICON[t[0]] + '<span>' + t[1] + '</span></button>').join('') + '</nav>';
+      TABS.filter(t => t[0] !== 'day' || CT.day.can()).map(t => '<button class="tab" data-v="' + t[0] + '" aria-current="' + (view === t[0]) + '">' + ICON[t[0]] + '<span>' + t[1] + '</span></button>').join('') + '</nav>';
     $$('.tab', app).forEach(b => { b.onclick = () => { const q = page[b.dataset.v](); if (q.home) q.home(); go(b.dataset.v); }; });
     if ($('#tHelp')) $('#tHelp').onclick = () => CT.help.open(view);
     $('#tMe').onclick = () => CT.settings.you();
@@ -37,10 +37,13 @@
       $('#siBack').onclick = () => render(true); $('#siVer').onclick = verify; $('#siCode').oninput = e => { if (/^\d{6}$/.test(e.target.value)) verify(); }; $('#siCode').focus();
     };
     const verify = () => { const c = $('#siCode').value.trim(); if (!/^\d{6}$/.test(c)) return err('siCode', 'Enter the 6 digits.'); err();
-      busy($('#siVer'), async () => { const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; save(); go('camps'); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
+      busy($('#siVer'), async () => { const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; save(); opening(); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
     $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
   }
-  function signedOut(quiet) { const had = st().token; CT.ui.reset(); CT.camps.forget(); CT.people.forget(); closeSheet(); view = 'camps'; render(true); if (had && !quiet) toast('You were signed out. Sign in again.', 4000); }
+  /* on a camp day, camp day is what people open the app for */
+  function opening() { go(CT.day.on() ? 'day' : 'camps'); toDay(); }
+  function toDay() { if (!CT.day.on() && org() && !st().camps) CT.camps.reload().then(() => { if (view === 'camps' && CT.day.on() && !CT.ui.isOpen() && CT.camps.key() === 'list') go('day'); }).catch(() => {}); }
+  function signedOut(quiet) { const had = st().token; CT.day.signedOut(quiet); CT.ui.reset(); CT.camps.forget(); CT.people.forget(); closeSheet(); view = 'camps'; render(true); if (had && !quiet) toast('You were signed out. Sign in again.', 4000); }
 
   /* ---------- the first club ---------- */
   const firstHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>';
@@ -87,12 +90,21 @@
     if (s.updTries) { s.updTo = null; s.updTries = 0; return save(); } s.updTries = 1; save(); const want = s.updTo; setTimeout(() => applyUpdate(want), 8000);   // the server copy can lag a few seconds: try once more
   }
 
-  CT.app = { APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
+  /* what this person may do can change while the app is open: another helper added, a switch turned off, a club left */
+  let lastMe = 0;
+  function refreshMe(now) {
+    if (!st().token || (!now && Date.now() - lastMe < 30000)) return Promise.resolve(); lastMe = Date.now();
+    return U.fetchJson('/api/me', {}, st().token).then(r => { if (r._status === 401) return signedOut(); if (!r.user || !st().token) return; const s = st(), was = JSON.stringify([s.user, s.orgs]), old = s.org; s.orgs.filter(o => !r.orgs.some(x => x.id === o.id && x.perms.checkin)).forEach(o => CT.day.lost(o.id)); s.user = r.user; s.orgs = r.orgs; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; if (s.org !== old) clubChanged(); save(); if (JSON.stringify([s.user, s.orgs]) !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+  }
+  /* another club on screen: nothing of the last one stays in memory */
+  function clubChanged() { const s = st(); s.camps = null; s.detail = {}; CT.camps.forget(); CT.people.forget(); CT.day.swap(); view = 'camps'; }
+
+  CT.app = { clubChanged, refreshMe, APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
   CT.start = () => {
     const c = /[?&]camp=(c[a-f0-9]{16})/.exec(location.search); if (c) { CT.camps.show(c[1]); history.replaceState(null, '', '/'); }
-    render(true); afterReload();
-    if (st().token) U.fetchJson('/api/me', {}, st().token).then(r => { if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), was = JSON.stringify([s.user, s.orgs]); s.user = r.user; s.orgs = r.orgs; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; save(); if (JSON.stringify([s.user, s.orgs]) !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
+    CT.day.tidy(); if (st().token && !c && CT.day.on()) view = 'day'; render(true); if (!c) toDay(); afterReload();
+    refreshMe();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); refreshMe(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
     addEventListener('online', quietCheck); setTimeout(quietCheck, 2500);
     if ('serviceWorker' in navigator) { navigator.serviceWorker.addEventListener('controllerchange', quietCheck); navigator.serviceWorker.register('/sw.js').catch(() => {}); }
     window.__CT = { APP, st, view: () => view, go };

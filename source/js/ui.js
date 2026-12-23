@@ -63,9 +63,5 @@
   async function api(method, path, body) { const r = await U.fetchJson(path[0] === '/' ? path : '/api/o/' + org().id + '/' + path, { method, body }, st.token); if (r._status === 401 && r.error === 'signed_out') { CT.app.signedOut(); throw new Error('signed_out'); } return r; }
   const MSG = { slow_down: 'Too many tries. Wait a little and try again.', not_allowed: 'Only the organizer can do that.', too_many: 'That is as many as fit.', not_found: 'That is not there any more.', server: 'Something went wrong. Try again.', too_big: 'That is too big.' };
   const msg = r => MSG[r.error] || 'Something went wrong. Try again.';
-  async function download(name, text, type) {   // called straight from a tap, so the share menu may open
-    const f = new File([text], name, { type }); if (navigator.canShare && navigator.canShare({ files: [f] }) && /iPhone|iPad|Android/.test(navigator.userAgent)) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return true;
-  }
-  CT.ui = { $, $$, st: () => st, reset() { const keep = { theme: st.theme, text: st.text }; st = Object.assign(fresh(), keep); save(); }, save, applyTheme, toast, sheet, closeSheet, isOpen, ask, F, wireForm, busy, org, api, msg, download };
+  CT.ui = { $, $$, st: () => st, reset() { const keep = { theme: st.theme, text: st.text }; st = Object.assign(fresh(), keep); save(); }, save, applyTheme, toast, sheet, closeSheet, isOpen, ask, F, wireForm, busy, org, api, msg, download: U.download };
 })();

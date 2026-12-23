@@ -36,6 +36,11 @@
         .then(r => r.text().then(x => { let j; try { j = JSON.parse(x); } catch (e) { throw new Error('not_json'); } j._status = r.status; return j; })).finally(() => clearTimeout(t));
     },
     copy(text) { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => U.copyOld(text)); return Promise.resolve(U.copyOld(text)); },
+    /* hands a file to the phone's share menu, or saves it on a computer. Call it straight from a tap, or the menu may not open */
+    async download(name, data, type) {
+      const f = new File([data], name, { type }); if (navigator.canShare && navigator.canShare({ files: [f] }) && /iPhone|iPad|Android/.test(navigator.userAgent)) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return true;
+    },
     copyOld(text) { const a = document.createElement('textarea'); a.value = text; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); return ok; },
     /* a drawn signature as a picture made of lines */
     sig: s => '<svg class="sigbox" viewBox="0 0 1000 400" role="img" aria-label="Signature">' + (s || []).map(l => '<polyline fill="none" stroke="#14213d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" points="' + (l.length === 1 ? [l[0], l[0]] : l).map(p => (+p[0]) + ',' + (+p[1])).join(' ') + '"/>').join('') + '</svg>'

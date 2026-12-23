@@ -1,7 +1,7 @@
 // iPhone basics on every screen and pop-up: tap targets of at least 44 x 44, a name on every control, contrast of at least 4.5:1.
 // Adapted from CrankPulse a11y.mjs (read only original).  Run: node source/tests/browser/a11y.mjs "app light"
-import { chromium, phone, tally } from '../kit.mjs'; import { world, coach, APP, PARENT } from './views.mjs';
-const arg = process.argv[2] || 'app light', theme = /dark/.test(arg) ? 'dark' : 'light', T = tally('a11y ' + arg), b = await chromium.launch(), { s, w } = await world();
+import { chromium, phone, tally } from '../kit.mjs'; import { world, dayWorld, coach, APP, DAY, PARENT } from './views.mjs';
+const arg = process.argv[2] || 'app light', theme = /dark/.test(arg) ? 'dark' : 'light', T = tally('a11y ' + arg), b = await chromium.launch(), { s, w } = await (/^day/.test(arg) ? dayWorld() : world());
 const audit = () => {
   const out = [], sh = document.querySelector('#sheet'), scope = sh && sh.style.display === 'flex' ? sh : document.querySelector('#app') || document.body, rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m; }, f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }, lum = m => 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]);
   const bg = e => { for (let x = e; x; x = x.parentElement) { const m = rgb(getComputedStyle(x).backgroundColor); if (m[3] > 0.5) return m; } return [255, 255, 255]; }, cr = (a, z) => (Math.max(lum(a), lum(z)) + 0.05) / (Math.min(lum(a), lum(z)) + 0.05);
@@ -15,5 +15,6 @@ const audit = () => {
 async function walk(pg, views, k, tag) { for (const [name, go] of views) { await go(pg, k); await pg.waitForLoadState('networkidle'); await pg.waitForTimeout(20); const r = await pg.evaluate(audit); T.check(!r.length, tag + ', ' + name + ': ' + r.join(' | ')); } await pg.ctx.close(); }
 const jobs = [];
 if (/app/.test(arg)) { jobs.push(async () => { const pg = await coach(b, s, w.plain.c, { theme }); await pg.go('/'); await pg.waitForSelector('.tabs'); await walk(pg, APP.full, 'plain', theme); }); jobs.push(async () => { const pg = await coach(b, s, w.none.c, { theme }); await pg.go('/'); await pg.waitForSelector('.tabs'); await walk(pg, APP.none.concat(theme === 'light' ? APP.out : []), 'none', theme); }); }
+else if (/^day/.test(arg)) for (const who of ['owner', 'helper']) jobs.push(async () => { const pg = await coach(b, s, who === 'owner' ? w.plain.c : w.plain.helper, { theme }); await pg.go('/'); await pg.waitForSelector('#dyL'); await walk(pg, DAY(w)[who], 'plain', theme); });
 else for (const color of ['#0a6a80', '#ffd400', '#1c1c1c', '#c2255c']) jobs.push(async () => { const pg = await phone(b, s, { ctx: { colorScheme: theme } }); await pg.ctx.route('**/api/{c,p}/*', async r => { const x = await r.fetch(), j = await x.json(); if (j.club) j.club.color = color; await r.fulfill({ response: x, json: j }); }); await walk(pg, PARENT(w), 'plain', theme + ' ' + color); });
 await Promise.all(jobs.map(j => j().catch(e => T.check(false, 'stopped: ' + String(e.stack || e).slice(0, 700))))); await b.close(); T.done(); process.exit(process.exitCode || 0);

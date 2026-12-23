@@ -32,16 +32,18 @@ export function fakeGithub(files) {
 }
 export const HEALTH_KEY = Buffer.alloc(32, 7).toString('base64');   // made up, for tests only
 export async function startSite(opts = {}) {
-  let loader = await load('loader.js'); const DB = makeD1(), site = { mails: [], down: false, dropReply: 0 };
+  let loader = await load('loader.js'); const DB = makeD1(), site = { mails: [], down: false, dropReply: 0, cut: {} };
   const env = Object.assign({ DB, DEV_CODES: '1', ADMIN_PASSWORD: 'pw', HEALTH_KEY }, opts.env || {});
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
-    if (site.down) return req.socket.destroy();
+    /* one phone with no signal, known by its sign-in (a service worker's requests don't carry x-test-ip): 'all' lets nothing in, 'answer' does the work but the phone never hears back */
+    const cut = site.cut[String(req.headers.authorization).slice(7)]; if (site.down || cut === 'all') return req.socket.destroy();
     const body = chunks.length ? Buffer.concat(chunks) : undefined, waits = [];
     const r = new Request('http://' + (req.headers.host || 'localhost') + req.url, { method: req.method, headers: Object.assign({ 'CF-Connecting-IP': req.headers['x-test-ip'] || '1.1.1.1' }, req.headers), body: ['GET', 'HEAD'].includes(req.method) ? undefined : body, duplex: 'half' });
     try {
       const out = await loader.fetch(r, env, { waitUntil(p) { waits.push(p); } }); await Promise.all(waits);
       const buf = Buffer.from(await out.arrayBuffer());
+      if (cut === 'answer') return req.socket.destroy();
       /* the server did the work, but the phone never hears back */
       if (site.dropReply > 0 && req.method === 'POST' && /signup$/.test(req.url)) { site.dropReply--; return req.socket.destroy(); }
       res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(buf);
