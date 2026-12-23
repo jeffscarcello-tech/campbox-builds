@@ -236,7 +236,7 @@ await part('waitlist offers', async () => {
   ok((await signUp(s, camp, form(camp, [{ first: 'Jumper' }]))).error === 'full', 'nobody can take it meanwhile'); ok((await spot('Willa', 'offer', 'wait')).error === 'full', 'and it can\'t be offered twice');
   /* opening the link accepts nothing */
   const seen = await call(s, 'GET', '/api/p/' + tok(of)); await call(s, 'GET', '/api/p/' + tok(of) + '/offer'); ok(seen.kids[0].status === 'offer' && seen.kids[0].id === ids.Wendy && seen.kids[0].until && seen.owed === 0 && (await who('Wendy')).status === 'offer', 'opening the link shows the offer and accepts nothing', seen);
-  ok(!/555/.test(seen._text), 'and holds no phone number');
+  ok(!/204\D{0,2}555|555\D{0,2}01\d\d/.test(seen._text) && /204\D{0,2}555/.test(JSON.stringify(form(camp, [{}]).parent)), 'and holds no phone number');   // the whole number: random ids hold 555 now and then
   ok((await answer(tok(of), ids.Willa, true)).error === 'not_found' && (await answer(a.token, ids.Wendy, true)).error === 'not_found' && (await answer(hex(20), ids.Wendy, true)).error === 'not_found', 'a link answers only for its own family');
   const yes = await Promise.all([1, 2, 3].map(() => answer(tok(of), ids.Wendy, true))); ok(yes.every(x => x.ok) && (await who('Wendy')).status === 'in' && counted(s), 'yes, tapped three times, is one yes', yes.map(x => x._text)); ok((await call(s, 'GET', '/api/p/' + w1.token)).owed === 10000, 'and now the price is owed, on the first link too');
   /* no */
