@@ -25,7 +25,7 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - The owner confirmed on an iPhone: sign-in codes arrive, and Save as PDF opens the share menu.
 - **Fixed in 0.3.1 after the owner's first try:** they got stuck in the preview of a camp with no group, and Camp day didn't say why it was empty.
 - **Fixed in 0.3.2 after the owner's photo:** the bottom bar was cut off in the Home Screen app. The owner confirmed it on their iPhone.
-- **0.3.5, the blurry top:** 0.3.2 changed only the status bar setting, and the owner still saw the blur. iOS also needs a pinned, solid, full-width bar at the top, which is now on every screen. Not yet confirmed on an iPhone.
+- **0.3.5, the blurry top:** 0.3.2 changed only the status bar setting, and the owner still saw the blur. iOS also needs a pinned, solid, full-width bar at the top, which is now on every screen. It stayed blurry until the icon was added again from `/index.html`, because Safari had handed over its saved old page. **The owner confirmed on their iPhone that the top is sharp.**
 - **New in 0.3.3 and 0.3.4:** three poster designs. Printed pictures of them were read by a separate QR reader, tear-off tabs included.
 - Not tested: a real confirmation email arriving, the rest on a real iPhone (Text, Email and Call buttons, a gym with no signal), printing on paper, the Excel file in Excel or Numbers.
 - Seen once in stage 1 and not explained: a saved sign-up whose "you're in" page never loaded. Not seen since; the page now asks again after 8 seconds.
@@ -34,7 +34,6 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
-- The top was still blurry on 0.3.5. Replaying the steps they were given showed Safari hands over its saved old page, so the new icon most likely took the old setting. Next: take the icon off, add it again from `/index.html`, and say whether Settings still shows "Is the top blurry?". If that card is gone and the blur is not, the cause is something else: ask for a screenshot and the iOS version.
 - Print one poster.
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
