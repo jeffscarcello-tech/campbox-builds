@@ -8,6 +8,22 @@ const start = async (gs, o) => { const s = await site(buildTo('main')), c = awai
 const two = [{ name: 'Ages 9 to 11', cap: 20, price: 12500 }, { name: 'Ages 12 to 14', cap: 20, price: 14000 }], NET = ['ERR_INTERNET_DISCONNECTED', 'ERR_FAILED', 'ERR_EMPTY_RESPONSE'];
 const sync = pg => pg.evaluate(() => CT.day.wake());
 
+/* the very first camp, made on the day itself: each screen has to say what comes next (a coach got stuck in the preview here) */
+part('first camp', async () => {
+  const s = await site(buildTo('main')), pg = await phone(b, s, { allow: ['400', '409'] }), tab = v => pg.click('.tab[data-v=' + v + ']'), pri = async () => pg.$$eval('#main .btn.pri', l => l.map(e => e.textContent));
+  await signInUi(pg, 'new@example.com'); await pg.fill('#clName', 'New Club'); await pg.click('#fcGo'); await pg.click('#cpNew'); await pg.fill('#bName', 'First Camp'); await pg.fill('#bStart', day(0)); await pg.fill('#bEnd', day(0)); await pg.click('#bGo'); await pg.waitForSelector('#cpNextG');
+  T.eq([await pri(), !!(await pg.$('#cpPrev'))], [['Add a group'], false], 'with no group there is one main button, and no preview to get lost in');
+  await tab('day'); T.check(await has(pg, '#main', /First Camp has no groups yet/), 'camp day says what is missing: ' + await pg.txt('#main')); await pg.reload(); await pg.waitForSelector('[data-c]'); T.eq(await pg.getAttribute('.tab[data-v=camps]', 'aria-current'), 'true', 'a camp with nobody in it doesn\'t open on Camp day'); await tab('day'); await pg.click('#dyOpen'); await pg.waitForSelector('#cpNextG'); T.check(true, 'and leads to the camp');
+  await pg.click('#cpNextG'); await pg.fill('#gName', 'Everyone'); await pg.fill('#gCap', '10'); await pg.fill('#gPrice', '0'); await pg.click('#gGo'); await pg.waitForSelector('#cpOpen'); T.eq(await pri(), ['Open sign-up'], 'then the main button is Open sign-up');
+  await tab('day'); T.check(await has(pg, '#main', /Sign-up for First Camp isn.t open yet/), 'camp day says sign-up is not open'); await pg.click('#dyOpen');
+  await pg.click('#cpPrev'); await pg.waitForSelector('#pv:not([hidden])'); T.check(/Preview/.test(await pg.txt('#pv')), 'the preview says so'); await pg.evaluate(() => scrollTo(0, document.body.scrollHeight)); T.check(await pg.evaluate(() => { const r = document.querySelector('#pv').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'and still says so at the bottom of the page'); await pg.click('#go'); T.check(await has(pg, '#msg', /only a preview.*nobody was signed up.*Open sign-up/), 'its button says what to do instead: ' + await pg.txt('#msg')); await pg.click('#msg button'); await pg.waitForSelector('#cpOpen');
+  await pg.click('#cpOpen'); await pg.click('#akY'); await pg.waitForSelector('#cpReal'); await tab('day'); T.check(await has(pg, '#main', /Nobody is signed up for today/), 'camp day says nobody is signed up'); await pg.click('#dyOpen');
+  /* the coach signs someone up on the real page, and comes back */
+  await pg.click('#cpReal'); await pg.waitForSelector('#go'); T.check(/real sign-up/i.test(await pg.txt('#pv')) && !/Preview/.test(await pg.txt('#pv')), 'the real page says it is real'); await fillForm(pg, null, [{ first: 'Avery', last: 'Sample', dob: '2016-05-04' }]); await pg.click('#go'); await pg.waitForSelector('.done h2'); T.check(/Avery is in/.test(await pg.txt('.done h2')), 'a coach can sign someone up'); await pg.click('#pvBack'); await pg.waitForSelector('#cpReal'); await tab('day'); await day1(pg); T.eq(await counts(pg), '1 To come, 0 Here, 0 Gone home', 'and the child is on Camp day');
+  /* a parent with the same address has no way "back" into the app */
+  const url = await pg.evaluate(() => { const c = CT.ui.st().camps[0]; return '/c/' + c.slug + '?own=' + c.id; }), par = await phone(b, s); await par.go(url); await par.waitForSelector('#go'); T.check(await par.locator('#pv').isHidden(), 'a parent never sees the organizer\'s bar'); T.eq([pg.errs, par.errs], [[], []], 'no page errors');
+});
+
 part('camp day', async () => {
   const { s, c, camp, add, one, all } = await start(two), [g1, g2] = camp.groups.map(g => g.id);
   await add([{ allergies: 'Zebranuts. Carries an EpiPen' }, { first: 'Blake', group: g2 }], who('Robin Sample')); await add([{ first: 'Casey' }], who('Jo Example')); for (const n of ['Dana', 'Eli', 'Fin', 'Gray']) await add([{ first: n, group: g2 }], who('Parent ' + n, n + '@example.com'));

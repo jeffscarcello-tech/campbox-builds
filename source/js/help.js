@@ -6,6 +6,7 @@
   const S = [
     ['camps', 'Making a camp', [
       ['How do I make a camp?', '<p>On <b>Camps</b>, tap <b>New camp</b> and enter the name and dates. Then add a group with its spots and price, paste your waiver, and tap <b>Open sign-up</b>. Until then only you can see it.</p>'],
+      ['How do I add a child myself?', '<p>Open the camp and tap <b>Add a child</b>. It is the same page parents use, so hand them the phone to read and sign the waiver. The button shows once sign-up is open. <b>Preview</b> only shows how the page looks and never signs anyone up.</p>'],
       ['How do I run last year\'s camp again?', '<p>Open the old camp and tap <b>Copy this camp</b>. The setup is copied, without the kids. The dates move 52 weeks, so the weekdays stay the same. Check them, then open sign-up.</p>'],
       ['Can I change a camp after parents have signed up?', '<p>Yes. A new price is only for new sign-ups. The spots in a group can\'t go below the number already in. Parents aren\'t told by themselves, so tap <b>Email parents</b> after a change.</p>'],
       ['What does Copy link do?', '<p>It copies your sign-up page\'s address, ready to paste into a message, an email or your website.</p>']]],

@@ -64,18 +64,23 @@
   }
   /* the evening before, for a gym with no signal */
   function next() {
-    const t = plus(U.today(), 1), l = on(t); if (!l.length || !can()) return ''; const c = l.find(x => x.id === camp) || l[0], s = D.lists[id(c.id, t)];
+    const t = plus(U.today(), 1), l = on(t).filter(x => x.in); if (!l.length || !can()) return ''; const c = l.find(x => x.id === camp) || l[0], s = D.lists[id(c.id, t)];
     return '<div class="card"><h2>Tomorrow</h2><p>' + (s ? '<b>Tomorrow\'s list is saved on this phone</b> (' + U.plural(s.kids.length, 'child', 'children') + '). It opens here in the morning, even with no signal.' : 'No signal at the gym? Save tomorrow\'s list for ' + U.esc(c.name) + ' now.') + '</p><button class="btn" id="dyNext" data-c="' + c.id + '">' + (s ? 'Save it again' : 'Save tomorrow\'s list') + '</button></div>';
+  }
+  /* nobody to check in because the camp isn't ready yet: say what is missing */
+  function setup(x, l) {
+    if (l ? l.kids.length : why !== 'none' && (x.groups || [0]).length) return ''; const n = U.esc(x.name);
+    return !(x.groups || [0]).length ? '<b>' + n + ' has no groups yet,</b> so nobody can sign up. Add one on the camp\'s page.' : x.status === 'draft' ? '<b>Sign-up for ' + n + ' isn\'t open yet,</b> so there is nobody to check in.' : l ? '<b>Nobody is signed up for today.</b> ' + (x.status === 'open' ? 'Share the camp\'s link, or add a child yourself on the camp\'s page.' : 'Sign-up is closed. You can open it again on the camp\'s page.') : '';
   }
   function html() {
     tidy(); const cs = st().camps, t = today(), c = pick(), l = list();
     if (!cs) return '<div class="card"><p class="dim">Loading…</p></div>';
     if (!c) { const up = cs.filter(x => x.start > U.today()).sort((a, b) => (a.start < b.start ? -1 : 1))[0]; return '<div class="card"><div class="ch"><h2>No camp today</h2></div><p>' + (up ? U.esc(up.name) + ' starts ' + U.day(up.start) + '.' : 'On the days of a camp, its kids show here.') + ' You check them in with one tap, see who to call, and sign them out with who picked them up. It works with no signal.</p></div>' + next(); }
-    const many = l && l.kids.length > 6;
+    const x = cs.find(y => y.id === c), many = l && l.kids.length > 6, todo = setup(x, l);
     return (t.length > 1 ? '<label class="fl" for="dyCamp" style="margin-top:0">Camp</label><select class="field" id="dyCamp" style="margin-bottom:12px">' + t.map(x => '<option value="' + x.id + '"' + (x.id === c ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select>' : '') +
-      (l ? '<div class="card" id="dyTop">' + head(l) + '</div><div class="card">' + (many ? '<input class="field" id="dyQ" type="search" placeholder="Search everyone" aria-label="Search everyone" autocomplete="off" value="' + U.esc(q) + '" style="margin-bottom:10px">' : '') + (l.groups.length > 1 ? '<select class="field" id="dyGrp" aria-label="Group" style="margin-bottom:14px"><option value="">All groups</option>' + l.groups.map(g => '<option value="' + g.id + '"' + (g.id === grp ? ' selected' : '') + '>' + U.esc(g.name) + '</option>').join('') + '</select>' : '') + '<div class="list' + (many || l.groups.length > 1 ? '' : ' up') + '" id="dyL">' + rows(l) + '</div></div>'
+      (todo ? '<div class="card"><div class="ch"><h2>' + U.esc(x.name) + '</h2></div><p>' + todo + '</p>' + (org().role === 'owner' ? '<button class="btn pri" id="dyOpen">Open the camp</button>' : '') + '</div>' : l ? '<div class="card" id="dyTop">' + head(l) + '</div><div class="card">' + (many ? '<input class="field" id="dyQ" type="search" placeholder="Search everyone" aria-label="Search everyone" autocomplete="off" value="' + U.esc(q) + '" style="margin-bottom:10px">' : '') + (l.groups.length > 1 ? '<select class="field" id="dyGrp" aria-label="Group" style="margin-bottom:14px"><option value="">All groups</option>' + l.groups.map(g => '<option value="' + g.id + '"' + (g.id === grp ? ' selected' : '') + '>' + U.esc(g.name) + '</option>').join('') + '</select>' : '') + '<div class="list' + (many || l.groups.length > 1 ? '' : ' up') + '" id="dyL">' + rows(l) + '</div></div>'
         : '<div class="card"><div class="ch"><h2>' + U.esc(CT.camps.name(c)) + '</h2></div><p>' + ({ none: 'No group has camp today.', off: 'No signal, and today\'s list isn\'t saved on this phone yet. It needs a connection once.', no: 'You can\'t open camp day for this camp.', busy: 'The list could not be read just now.' }[why] || 'Loading…') + '</p>' + (why && why !== 'none' ? '<button class="btn pri" id="dyTry">Try again</button>' : '') + '</div>') +
-      next() + (l ? '<p class="dim small">Today\'s list' + (l.kids.some(k => k.notes) ? ', health notes included,' : '') + ' is kept on this phone until the end of the day, so it works with no signal.</p>' : '');
+      next() + (l && !todo ? '<p class="dim small">Today\'s list' + (l.kids.some(k => k.notes) ? ', health notes included,' : '') + ' is kept on this phone until the end of the day, so it works with no signal.</p>' : '');
   }
   function draw() { if (A().view() !== 'day') return; const l = list(); if (!l || !$('#dyL') || $('#dyL').dataset.c !== camp + l.list) return A().render(); $('#dyTop').innerHTML = head(l); $('#dyL').innerHTML = rows(l); bind(); }
   function bind() {
@@ -88,10 +93,11 @@
     const l = list(); if ($('#dyL')) $('#dyL').dataset.c = camp + l.list; bind();
     if ($('#dyCamp')) $('#dyCamp').onchange = e => { camp = e.target.value; q = grp = ''; show = 'come'; last = null; why = null; A().render(true); wake(); };
     if ($('#dyQ')) $('#dyQ').oninput = e => { q = e.target.value; $('#dyL').innerHTML = rows(list()); bind(); }; if ($('#dyGrp')) $('#dyGrp').onchange = e => { grp = e.target.value; draw(); };
+    if ($('#dyOpen')) $('#dyOpen').onclick = () => { CT.camps.show(camp); A().go('camps'); };
     if ($('#dyTry')) $('#dyTry').onclick = e => busy(e.currentTarget, wake); if ($('#dyNext')) $('#dyNext').onclick = e => { const c = e.currentTarget.dataset.c; busy(e.currentTarget, async () => { const w = why, x = await fetchDay(c, plus(U.today(), 1)), y = why; why = w; if (!x) return toast(y === 'none' ? 'No group has camp tomorrow.' : off ? 'No connection. Try again when you have signal.' : 'That could not be saved. Try again.', 4000); A().render(); toast('Tomorrow\'s list is saved on this phone', 3500); }); };
     if (!mount.l) { mount.l = 1; wake(); }
   }
-  async function wake() { tidy(); if (!st().camps || !today().length) await CT.camps.reload().catch(() => {}); if (pick() && can()) { if (!list()) { await fetchDay(camp, U.today()); if (A().view() === 'day') A().render(); if (unsent()) await sync(); } else await sync(); } else { if (unsent()) await sync(); if (A().view() === 'day') A().render(); } }
+  async function wake() { tidy(); if (!st().camps || !today().length || !(list() || { kids: [] }).kids.length) await CT.camps.reload().catch(() => {}); if (pick() && can()) { if (!list()) { if ((today().find(c => c.id === camp).groups || [0]).length) await fetchDay(camp, U.today()); if (A().view() === 'day') A().render(); if (unsent()) await sync(); } else await sync(); } else { if (unsent()) await sync(); if (A().view() === 'day') A().render(); } }
 
   /* ---------- one child ---------- */
   const call = (label, n) => '<a class="btn" href="tel:' + U.esc(digits(n)) + '">' + label + '</a>';
@@ -113,7 +119,7 @@
 
   setInterval(() => { if (document.visibilityState !== 'visible' || !st().token || !org()) return; if (unsent() || (A().view() === 'day' && list())) sync(true); else if (A().view() === 'day' && pick() && off) wake(); }, 20000);
   addEventListener('online', () => { if (st().token && org()) wake(); });
-  CT.day = { html, mount, wake, home() { last = null; q = ''; }, key: () => camp || 'none', on: () => can() && today().length > 0, can, unsent, lost,
+  CT.day = { html, mount, wake, home() { last = null; q = ''; mount.l = 0; /* tapping the tab always looks again */ }, key: () => camp || 'none', on: () => can() && today().some(c => c.in > 0), can, unsent, lost,
     /* another club on screen */ swap() { camp = null; q = grp = ''; show = 'come'; last = why = null; mount.l = 0; },
     /* signed out: the list always goes. When the server ended the sign-in, unsent taps wait for the same person to come back */
     signedOut(own) { camp = null; q = grp = ''; show = 'come'; last = why = null; mount.l = 0; D.lists = {}; if (own) D.ops = []; save(); }, tidy };

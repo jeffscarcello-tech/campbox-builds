@@ -26,7 +26,7 @@
   const bySeq = (a, b) => (a.group === b.group ? a.at - b.at : a.group < b.group ? -1 : 1);
   function rows() {
     const w = words(q), dup = twice(list), hit = p => { const t = words([p.first, p.last, p.by, CT.camps.group(p.camp, p.group)].join(' ')); return (!grp || p.group === grp) && w.every(x => t.some(y => y.startsWith(x))); };
-    if (!list.length) return '<div class="item"><span class="l dim">No sign-ups yet. Open the camp and share its link with parents.</span></div>';
+    if (!list.length) return '<div class="item"><span class="l dim">No sign-ups yet. On the camp\'s page, open sign-up and share its link with parents.</span></div>';
     const l = list.filter(p => (SHOW[show](p) || (last && last.kid === p.id)) && hit(p)), out = show === 'all' ? list.filter(p => p.status === 'out' && hit(p)) : []; if (show === 'wait') l.sort(bySeq);
     const none = w.length || grp ? 'Nobody matches. Try part of a name.' : { all: 'Nobody is in right now.', owes: 'Nobody owes anything.', paid: 'Nobody has paid yet.', wait: 'Nobody is waiting. When a group is full, parents can join its waitlist.' }[show];
     return (l.map(p => row(p, dup)).join('') || (out.length ? '' : '<div class="item"><span class="l dim">' + none + '</span></div>')) + (out.length ? '<div class="outs"><h3>Not coming (' + out.length + ')</h3></div>' + out.map(p => row(p, dup)).join('') : '');

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const U = CT.u, $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)], esc = U.esc, MAX = 8;
-  const url = location.pathname.match(/^\/(c|p)\/([a-z0-9-]+)/) || [], pre = /[?&]preview=(o[a-f0-9]{16})\.(c[a-f0-9]{16})/.exec(location.search), KEY = 'ct_form_' + url[2];
+  const url = location.pathname.match(/^\/(c|p)\/([a-z0-9-]+)/) || [], pre = /[?&]preview=(o[a-f0-9]{16})\.(c[a-f0-9]{16})/.exec(location.search), own = (/[?&]own=(c[a-f0-9]{16})/.exec(location.search) || [])[1], KEY = 'ct_form_' + url[2];
   let club, camp, S, sending = false, tT;
   const toast = (m, ms) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(tT); tT = setTimeout(() => { t.style.display = 'none'; }, ms || 3000); };
 
@@ -114,7 +114,7 @@
   let flagged = false, saved = false; const say = m => { flagged = false; $('#msg').innerHTML = m ? '<div class="note">' + m + '</div>' : ''; };
 
   async function send() {
-    if (sending) return; say(''); if (pre) return toast('This is a preview, so nothing is sent.'); const f = check(); if (Object.keys(f).length) return errors(f); errors({});
+    if (sending) return; say(''); if (pre) { say('<b>This is only a preview, so nobody was signed up.</b> For real sign-ups, go back to the camp ' + (camp.status === 'open' ? 'and tap <b>Add a child</b>.' : 'and tap <b>Open sign-up</b>.') + '<button type="button" class="btn" id="pvOut" style="margin-top:10px">Back to the camp</button>'); $('#pvOut').onclick = () => $('#pvBack').click(); $('#msg').scrollIntoView({ block: 'center' }); return; } const f = check(); if (Object.keys(f).length) return errors(f); errors({});
     sending = true; const go = $('#go'); go.disabled = true; go.textContent = 'Sending…'; let r = null;
     const body = { once: S.once, website: $('#website').value, waiver: camp.waiver ? camp.waiver.id : null, parent: S.parent, ec: S.ec, pickup: S.pickup, kids: S.kids.map(k => ({ first: k.first, last: k.last, dob: k.dob, group: k.group, wait: k.wait, allergies: k.allergies, health: k.health, answers: k.answers })), sign: camp.waiver ? S.sign : null };
     try { r = await U.fetchJson('/api/c/' + url[2] + '/signup', { method: 'POST', body }); } catch (e) {}
@@ -165,9 +165,12 @@
     } catch (e) { if (saved) return later(already); return plain('No connection', 'This page needs a connection. Your sign-up, if you sent one, is safe.', true); }
     if (r.error && saved) return later(already); if (r.error) return plain(r.error === 'slow_down' ? 'Busy' : 'This link doesn\'t work', r.error === 'slow_down' ? 'Too many tries. Wait a few minutes.' : 'Check that you have the whole link, or ask the organizer for a new one.', r.error === 'slow_down');
     if (url[1] === 'p') return status(r, already);
-    club = r.club; camp = r.camp; if (!pre && draft() === null && (camp.status !== 'open' || r.over)) return closed(r.over);
-    S = draft() || fresh(); S.kids.forEach((k, i) => { const g = group(k.group); if (!g || (!k.wait && leftFor(g, i) <= 0)) { k.group = ''; k.wait = false; } }); settle(); form(); if (pre) { $('#pv').hidden = false; $('#pvBack').onclick = () => { location.href = '/?camp=' + pre[2]; }; }
+    club = r.club; camp = r.camp; if (own && mine()) bar('Real sign-up page', own); if (!pre && draft() === null && (camp.status !== 'open' || r.over)) return closed(r.over);
+    S = draft() || fresh(); S.kids.forEach((k, i) => { const g = group(k.group); if (!g || (!k.wait && leftFor(g, i) <= 0)) { k.group = ''; k.wait = false; } }); settle(); form(); if (pre) bar('Preview only', pre[2]);
   }
+  /* only the organizer gets the bar at the top, with a way back into the app */
+  const mine = () => { try { return !!JSON.parse(localStorage.getItem('ct_state')).token; } catch (e) { return false; } };
+  function bar(t, id) { $('#pv span').textContent = t; $('#pv').hidden = false; $('#pvBack').onclick = () => { location.href = '/?camp=' + id; }; }
   function closed(over) { head(camp.name); $('#page').innerHTML = '<div class="card"><h2>' + (over ? 'This camp is over' : 'Sign-up is closed') + '</h2><p>' + (over ? 'Thanks for coming by.' : 'New sign-ups aren\'t being taken right now.') + (camp.contact ? ' Questions? ' + contact(camp.contact) : '') + '</p></div><div class="card">' + facts() + '</div>' + by; }
   window.__CTP = { get S() { return S; }, get camp() { return camp; } };
   load();
