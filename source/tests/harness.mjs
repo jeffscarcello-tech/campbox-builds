@@ -47,7 +47,7 @@ export async function startSite(opts = {}) {
       res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(buf);
     } catch (e) { site.lastError = e; res.writeHead(500); res.end(String(e && e.stack || e)); }
   });
-  await new Promise(r => server.listen(opts.port || 0, r));
+  await new Promise(r => server.listen(opts.port || 0, r)); env.SITE_URL = env.SITE_URL || 'http://localhost:' + server.address().port;
   return Object.assign(site, { swap: l => { loader = l; }, url: 'http://localhost:' + server.address().port, env, DB, loader, cron: async () => { const w = []; await loader.scheduled({}, env, { waitUntil: p => w.push(p) }); await Promise.all(w); }, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) });
 }
 export async function installBuild(DB, dist) {
@@ -65,7 +65,7 @@ export async function call(site, method, p, body, token, ip) {
   const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {} j._status = r.status; j._text = t; return j;
 }
 export async function signIn(site, email) {
-  const s = await call(site, 'POST', '/api/auth/start', { email }), v = await call(site, 'POST', '/api/auth/verify', { email, code: s.devCode, device: 'Test' });
+  const s = await call(site, 'POST', '/api/auth/start', { email }), v = await call(site, 'POST', '/api/auth/verify', { email, code: s.devCode || site.box && /\d{6}/.exec(site.box.to(email).pop().text)[0], device: 'Test' });
   if (!v.token) throw new Error('sign-in failed ' + s._text + v._text); return v;
 }
 export async function club(site, email, name) {
@@ -89,3 +89,9 @@ export function form(camp, kids, over = {}) {
     sign: { name: 'Robin Sample', rel: 'Parent', strokes: SIG } }, over);
 }
 export const signUp = (site, camp, f, ip) => call(site, 'POST', '/api/c/' + camp.slug + '/signup', f, null, ip);
+/* a stand-in for Cloudflare Email: keeps what was sent; fail(m) can give back an error code to throw */
+export function mailbox(site, fail) {
+  const box = site.box = []; site.env.MAIL_FROM = 'hello@example.com';
+  site.env.EMAIL = { send: async m => { const c = fail && fail(m); if (c) { const e = new Error('made up'); if (c !== 'none') e.code = c; throw e; } if (!m.to || !m.subject || !m.text || !m.html) throw new TypeError('missing part'); box.push(m); return { messageId: 'x' }; } };
+  box.to = a => box.filter(m => m.to === a); box.link = m => (/\/p\/([a-f0-9]{40})/.exec(m.text) || [])[1]; return box;
+}

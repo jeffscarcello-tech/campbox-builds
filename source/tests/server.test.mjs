@@ -1,6 +1,6 @@
 // Server tests: the real Worker code against a stand-in database. Run: node source/tests/server.test.mjs
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { startSite, call, signIn, club, openCamp, form, signUp, day, hex, newIp, load, makeD1, fakeGithub, SIG } from './harness.mjs';
+import { startSite, mailbox, call, signIn, club, openCamp, form, signUp, day, hex, newIp, load, makeD1, fakeGithub, SIG } from './harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), SRC = fs.readFileSync(path.join(here, '..', 'workers', 'loader.js'), 'utf8');
 let fails = 0, n = 0; const ok = (c, name, extra) => { n++; if (!c) { fails++; console.log('FAIL ' + name + (extra === undefined ? '' : '\n     ' + String(typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 400))); } };
 const only = process.argv[2]; const part = async (name, fn) => { if (only && !name.includes(only)) return; const f0 = fails, n0 = n; try { await fn(); } catch (e) { fails++; console.log('FAIL ' + name + ' stopped: ' + (e.stack || e)); } console.log((fails === f0 ? 'ok   ' : 'FAIL ') + name + ' (' + (n - n0) + ' checks)'); };
@@ -159,13 +159,15 @@ await part('health notes', async () => {
   await s.close();
 });
 
+const ALL = ['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog', 'pays', 'links', 'mailq', 'msgs', 'att', 'members'];
 await part('two organizers', async () => {
   const s = await startSite(), a = await club(s, 'a@example.com', 'Club A'), b = await club(s, 'b@example.com', 'Club B');
   const ca = await openCamp(a, { name: 'Zebra Secret Camp' }), cb = await openCamp(b); await signUp(s, ca, form(ca, [{ first: 'Zebrakid', allergies: 'zebra' }]));
-  const kid = (await a.api('GET', 'people')).people[0], pay = (await a.api('POST', 'people/' + kid.id + '/paid', { how: 'cash', day: day(0) })).pay, before = JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog', 'pays', 'links'].map(t => s.DB._db.prepare('SELECT * FROM ' + t).all()));
+  const hp = await signIn(s, 'helper-a@example.com'); await a.api('POST', 'team', { email: 'helper-a@example.com', perms: { checkin: true } });
+  const kid = (await a.api('GET', 'people')).people[0], pay = (await a.api('POST', 'people/' + kid.id + '/paid', { how: 'cash', day: day(0) })).pay, before = JSON.stringify(ALL.map(t => s.DB._db.prepare('SELECT * FROM ' + t).all()));
   /* every organizer route in the source, tried by B with A's ids: through A's club, and through B's own club */
-  const routes = [...SRC.matchAll(/^\s*\['(GET|POST|PUT|DELETE)', '([^']+)', '(any|owner|health|pay)'/gm)].map(m => [m[1], m[2]]); ok(routes.length >= 22, 'found the route list', routes.length);
-  const body = { name: ca.name, start: day(1), end: day(2), cap: 5, price: 0, text: 'x', status: 'closed', desc: 'hacked', how: 'cash', day: day(0), amt: 1, once: hex(16), do: 'out', from: 'in' }, fill = (p, camp, g, k) => p.replace(':camp', camp).replace(':group', g).replace(':kid', k).replace(':pay', k === kid.id ? pay.id : 'p0000000000000000');
+  const routes = [...SRC.matchAll(/^\s*\['(GET|POST|PUT|DELETE)', '([^']+)', '(any|owner|health|pay|checkin)'/gm)].map(m => [m[1], m[2]]); ok(routes.length >= 39, 'found the route list', routes.length);
+  const body = { name: ca.name, start: day(1), end: day(2), cap: 5, price: 0, text: 'x', status: 'closed', desc: 'hacked', how: 'cash', day: day(0), amt: 1, once: hex(16), do: 'out', from: 'in', to: ca.groups[0].id, subject: 'x', body: 'x', n: 1, email: 'x@example.com', perms: { health: true }, now: Date.now(), ops: [] }, fill = (p, camp, g, k) => p.replace(':camp', camp).replace(':group', g).replace(':kid', k).replace(':pay', k === kid.id ? pay.id : 'p0000000000000000').replace(':user', k === kid.id ? hp.user.id : 'u0000000000000000');
   const fake = (m, p) => call(s, m, '/api/o/o0000000000000000/' + p, m === 'GET' ? undefined : body, b.token);
   for (const [m, p] of routes) {
     const real = fill(p, ca.id, ca.groups[0].id, kid.id), none = fill(p, 'c0000000000000000', 'g0000000000000000', 'k0000000000000000');
@@ -179,10 +181,10 @@ await part('two organizers', async () => {
   const mix = await signUp(s, cb, form(cb, [{ group: ca.groups[0].id }])); ok(mix.error === 'check', 'a sign-up cannot use another camp\'s group', mix);
   const mw = await signUp(s, cb, form(cb, [{}], { waiver: ca.waiver.id })); ok(mw.error === 'waiver_changed' && !/zebra/i.test(mw._text), 'or another camp\'s waiver');
   s.DB._db.prepare('DELETE FROM signups WHERE org = ?').run(b.org.id);
-  ok(JSON.stringify(['camps', 'cgroups', 'waivers', 'signups', 'kids', 'orgs', 'healthlog', 'pays', 'links'].map(t => s.DB._db.prepare('SELECT * FROM ' + t + (t === 'orgs' ? ' WHERE id' : ' WHERE org') + ' = ?').all(a.org.id))) === JSON.stringify(JSON.parse(before).map(rows => rows.filter(r => (r.org || r.id) === a.org.id))), 'nothing of A\'s changed');
+  const was = JSON.parse(before), rowsOf = l => l.filter(r => (r.org || r.id) === a.org.id).map(r => JSON.stringify(r)).sort().join(); ALL.forEach((t, i) => ok(rowsOf(s.DB._db.prepare('SELECT * FROM ' + t).all()) === rowsOf(was[i]), 'nothing of A\'s changed in ' + t));
   /* the source: organizer tables are only reached through scoped() or the short list of named exceptions */
-  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog|pays|links)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
-  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['clean up', 'find camp by link', 'find sign up by link', 'offers that ran out']), 'the exceptions are the four we know', sys);
+  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog|pays|links|mailq|msgs|att)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
+  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['camps to clean up', 'clean up', 'clean up', 'clean up', 'find camp by link', 'find sign up by link', 'offers that ran out', 'send emails']), 'the exceptions are the six we know', sys);
   await s.close();
 });
 
@@ -255,6 +257,125 @@ await part('waitlist offers', async () => {
   const cr = await openCamp(c, {}, [{ name: 'C', cap: 5, price: 0 }]); await Promise.all(Array.from({ length: 5 }, (_, i) => signUp(s, cr, form(cr, [{ first: 'I' + i }])))); await Promise.all(Array.from({ length: 6 }, (_, i) => signUp(s, cr, form(cr, [{ first: 'W' + i, wait: true }]))));
   const all = (await c.api('GET', 'people?camp=' + cr.id)).people; await Promise.all(all.map(p => c.api('POST', 'people/' + p.id + '/spot', p.status === 'in' ? { do: 'out', from: 'in' } : { do: 'offer', from: 'wait' }))); await Promise.all(all.map(p => c.api('POST', 'people/' + p.id + '/spot', { do: 'offer', from: 'wait' }))); ok(counted(s) && (await c.api('GET', 'camps/' + cr.id)).camp.groups[0].taken === 5, 'a rush of moves keeps the counts right');
   await s.close();
+});
+
+await part('emails', async () => {
+  const s = await startSite(), box = mailbox(s), c = await club(s, 'coach@example.com', 'Made-Up Club'); await c.api('PUT', 'club', { payTo: 'pay@example.com' });
+  const camp = await openCamp(c, { address: '12 Example Street', bring: 'Court shoes\nWater', payBy: day(20), contact: 'coach@example.com' }, [{ name: 'Ages 9 to 11', cap: 2, price: 12500 }, { name: 'Ages 12 to 14', cap: 5, price: 10000 }]), rows = q => s.DB._db.prepare(q).all(); box.length = 0;
+  const su = await signUp(s, camp, form(camp, [{ allergies: 'zebranuts', health: 'zebrainhaler' }, { first: 'Blake', group: camp.groups[1].id }])), m = box[0];
+  ok(su.ok && box.length === 1 && m.to === 'robin@example.com' && /You're signed up: Test Volleyball Camp/.test(m.subject), 'one confirmation for two kids', box.map(x => x.subject));
+  ok(m.from.email === 'hello@example.com' && m.from.name === 'Made-Up Club via CampTally' && m.replyTo === 'coach@example.com', 'from the app, replies to the organizer', m);
+  for (const w of ['Avery: Ages 9 to 11', 'Blake: Ages 12 to 14', 'Made-Up Gym', '12 Example Street', 'Court shoes', '$225', 'pay@example.com', '9 am to 12 pm']) ok(m.text.includes(w) && m.html.includes(w), 'it says ' + w, m.text);
+  ok(!/zebra/.test(JSON.stringify(m)) && !/zebra/.test(JSON.stringify(rows('SELECT * FROM mailq'))) && !m.text.includes('Sample'), 'no health note and no last name');
+  const t = box.link(m); ok(t && t !== su.token && (await call(s, 'GET', '/api/p/' + t)).kids.length === 2, 'the link inside opens the family\'s page'); ok(!JSON.stringify([rows('SELECT * FROM mailq'), rows('SELECT * FROM links')]).includes(t), 'and is stored only as a hash');
+  ok((await call(s, 'GET', '/api/p/' + su.token)).mail === 'sent', 'the page knows it was sent');
+  const f = form(camp, [{ first: 'Casey', group: camp.groups[1].id }]); await Promise.all([signUp(s, camp, f), signUp(s, camp, f)]); await signUp(s, camp, f); await s.cron(); await s.cron(); ok(box.length === 2, 'the same form three times is one email', box.length);
+  const w = await signUp(s, camp, form(camp, [{ first: 'Dana', wait: true }], { parent: { name: 'W', email: 'wait@example.com', phone: '204 555 0111' } })); ok(w.ok && /waitlist/.test(box.to('wait@example.com')[0].subject) && /1st in line/.test(box.to('wait@example.com')[0].text) && !/Paying/.test(box.to('wait@example.com')[0].text), 'a waitlist email asks for no money', box.to('wait@example.com')[0]);
+  await signUp(s, camp, form(camp, [{ first: 'win.at evil.example', group: camp.groups[1].id }], { parent: { name: 'X', email: 'x@example.com', phone: '204 555 0111' } })); ok(!/evil/.test(JSON.stringify(box.to('x@example.com'))) && /Your child: Ages 12/.test(box.to('x@example.com')[0].text), 'a web address typed as a name is not passed on');
+  for (let i = 0; i < 9; i++) await signUp(s, camp, form(camp, [{ first: 'Kid', wait: true }], { parent: { name: 'V', email: 'victim@example.com', phone: '204 555 0111' } })); ok(box.to('victim@example.com').length === 6, 'one address gets 6 confirmations a day at most', box.to('victim@example.com').length);
+  /* offers */
+  const dana = (await c.api('GET', 'people')).people.find(p => p.first === 'Dana'), of = await c.api('POST', 'people/' + dana.id + '/spot', { do: 'offer', from: 'wait', tz: 'America/Winnipeg' }), om = box.to('wait@example.com')[1];
+  ok(of.mail === 'sent' && /A spot opened/.test(om.subject) && /(CST|CDT|GMT-[56])/.test(om.text), 'an offer is emailed with its time and time zone', om && om.text);
+  ok((await call(s, 'GET', '/api/p/' + box.link(om))).kids[0].status === 'offer', 'opening the link accepts nothing'); const yes = await call(s, 'POST', '/api/p/' + box.link(om) + '/offer', { kid: dana.id, yes: true }); ok(yes.ok, 'the button does', yes);
+  const lk = await c.api('POST', 'people/' + dana.id + '/link', { email: true }); ok(lk.mail === 'sent' && !lk.link && /Your sign-up/.test(box.to('wait@example.com')[2].subject), 'the organizer can have the link emailed again', lk);
+  ok((await c.api('GET', 'people/' + dana.id)).mail.status === 'sent', 'the child\'s page says what became of the last email');
+  await s.close();
+});
+
+await part('email trouble', async () => {
+  let code = null; const s = await startSite(), c = await club(s, 'coach@example.com', 'C'), camp = await openCamp(c, {}, [{ name: 'G', cap: 100, price: 0 }]), box = mailbox(s, m => (typeof code === 'function' ? code(m) : code)), st = () => s.DB._db.prepare("SELECT status, why, tries FROM mailq ORDER BY rowid DESC LIMIT 1").get(); let i = 0, now = Date.now(); s.env.NOW = () => now;
+  const one = () => { i++; return signUp(s, camp, form(camp, [{}], { parent: { name: 'P', email: 'p' + i + '@example.com', phone: '204 555 0100' } })); };
+  code = 'E_INTERNAL_SERVER_ERROR'; ok((await one()).ok && st().status === 'wait' && box.length === 0, 'a sign-up works while email is down', st()); code = null; await s.cron(); ok(box.length === 0, 'it is not tried again at once'); now += 6 * 60000; await s.cron(); ok(box.length === 1 && st().status === 'sent', 'and goes a little later');
+  code = 'E_RECIPIENT_NOT_ALLOWED'; const z = await one(); ok(st().status === 'no' && st().why === 'test' && (await call(s, 'GET', '/api/p/' + z.token)).mail === 'no', 'an address the test site may not email is marked, and the parent\'s page says no email went', st());
+  code = 'none'; await one(); ok(st().status === 'no' && st().why === 'unsure', 'no answer at all: it may have gone, so it is not sent again', st()); code = null; now += 86400000; await s.cron(); ok(box.length === 1, 'not even a day later');
+  code = 'E_INTERNAL_SERVER_ERROR'; await one(); for (let k = 0; k < 8; k++) { now += 13 * 3600000; await s.cron(); } ok(st().status === 'no' && st().why === 'failed' && st().tries === 6, 'it stops after 6 tries', st());
+  const log = await c.api('GET', 'camps/' + camp.id + '/mail'); ok(log.bad.length === 3 && log.bad.every(b => b.addr && b.why), 'the organizer can see which addresses got nothing', log);
+  /* a Worker that dies halfway through sending */
+  code = null; await one(); s.DB._db.prepare("UPDATE mailq SET status = 'send', due = ? WHERE id = (SELECT id FROM mailq ORDER BY rowid DESC LIMIT 1)").run(now); const had = box.length; now += 16 * 60000; await s.cron(); await s.cron(); ok(st().why === 'unsure' && box.length === had, 'an email cut off halfway is never sent twice', st());
+  /* the daily limit runs out during a group message */
+  for (let k = 0; k < 30; k++) await one(); box.length = 0; let left = 20; code = () => (left-- > 0 ? null : 'E_DAILY_LIMIT_EXCEEDED'); const chk = await c.api('POST', 'camps/' + camp.id + '/mail/check', { to: 'all', subject: 'Hi', body: 'Bring water' });
+  const go = await c.api('POST', 'camps/' + camp.id + '/mail', { to: 'all', subject: 'Hi', body: 'Bring water', n: chk.n, once: hex(16) }); ok(go.ok && box.length === 20, 'the limit stops it at 20', [go, box.length]);
+  let l2 = await c.api('GET', 'camps/' + camp.id + '/mail'); ok(l2.hold > now && l2.msgs[0].sent === 20 && l2.msgs[0].wait === chk.n - 20, 'the organizer sees the pause and how many wait', l2); await s.cron(); ok(box.length === 20, 'nothing is tried during the pause');
+  code = null; now += 61 * 60000; for (let k = 0; k < 3; k++) await s.cron(); const to = box.map(m => m.to); ok(to.length === chk.n && new Set(to).size === chk.n, 'the rest go later and nobody gets two', [to.length, chk.n]);
+  await s.close();
+});
+
+await part('group messages', async () => {
+  const s = await startSite(), box = mailbox(s), c = await club(s, 'coach@example.com', 'Made-Up Club'), camp = await openCamp(c, {}, [{ name: 'A', cap: 9, price: 5000 }, { name: 'B', cap: 9, price: 5000 }]), [A, B] = camp.groups.map(g => g.id), P = (n, e) => ({ parent: { name: n, email: e, phone: '204 555 0100' } });
+  await signUp(s, camp, form(camp, [{ group: A }, { first: 'Blake', group: A }, { first: 'Casey', group: B }], P('Robin', 'Robin@Example.com'))); await signUp(s, camp, form(camp, [{ first: 'Dana', group: B }], P('Robin', 'robin@example.com'))); await signUp(s, camp, form(camp, [{ first: 'Eli', group: B }], P('Kim', 'kim@example.com'))); await signUp(s, camp, form(camp, [{ first: 'Fin', group: A, wait: true }], P('Lee', 'lee@example.com'))); box.length = 0;
+  const chk = (to, o) => c.api('POST', 'camps/' + camp.id + '/mail/check', Object.assign({ to, subject: 'Change of gym', body: 'We are in gym 2.\nSee https://example.com/map.' }, o)), send = (to, n, o) => c.api('POST', 'camps/' + camp.id + '/mail', Object.assign({ to, subject: 'Change of gym', body: 'We are in gym 2.\nSee https://example.com/map.', n, once: hex(16) }, o));
+  const a = await chk('all'); ok(a.n === 2 && a.kids === 5, 'everyone: 2 addresses for 5 kids, with no copy twice', a); ok((await chk(A)).n === 1 && (await chk(B)).n === 2 && (await chk('wait')).n === 1 && (await chk('owe')).n === 2, 'groups, waitlist and who owes'); ok(box.length === 0, 'checking sends nothing');
+  ok((await chk('all', { subject: '' })).fields.subject && (await chk('g0000000000000000')).error === 'bad_request', 'no subject, or a group from elsewhere, is refused');
+  const no = await send('all', 3); ok(no.error === 'count_changed' && no.n === 2 && box.length === 0, 'if the number changed since the preview, nothing goes', no);
+  const once = hex(16), r = await Promise.all([send('all', 2, { once }), send('all', 2, { once })]); await send('all', 2, { once }); await s.cron(); ok(r.every(x => x.ok) && box.length === 2, 'a double tap sends one copy each', [r, box.length]);
+  const m = box[0]; ok(m.html.includes('<a href="https://example.com/map"') && m.html.includes('gym 2.<br>') && m.replyTo === 'coach@example.com' && m.text.includes('We are in gym 2.'), 'the words arrive as typed', m.html.slice(-900));
+  box.length = 0; const x = await send('all', 2, { subject: '<b>Hi</b>', body: '<script>alert(1)</script> https://a.example/"onclick="x' }); ok(x.ok && !/<script|onclick="x|<b>Hi/.test(box[0].html), 'code typed in a message is only text', box[0].html.slice(-700));
+  const kim = (await c.api('GET', 'people')).people.find(p => p.first === 'Eli'); await c.api('POST', 'people/' + kim.id + '/paid', { how: 'cash', day: day(0) }); box.length = 0; ok((await chk('owe')).n === 1, 'someone who paid is no longer asked'); await send('owe', 1, { subject: 'Payment', body: 'Please pay.' }); ok(box.length === 1 && box[0].text.includes('$200') && box.link(box[0]), 'the reminder shows what is left for all their sign-ups, with their link', box[0] && box[0].text);
+  const log = await c.api('GET', 'camps/' + camp.id + '/mail'); ok(log.msgs.length === 3 && log.msgs[2].sent === 2 && log.msgs[0].aud === 'owe', 'the history shows each message', log.msgs);
+  let last; for (let i = 0; i < 9; i++) last = await send('wait', 1); ok(last.error === 'slow_down', '10 messages a day for one camp', last);
+  delete s.env.EMAIL; ok((await send('all', 2)).error === 'email_not_set_up', 'with no email set up it says so');
+  await s.close();
+});
+
+await part('helpers', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'Made-Up Club'), box = mailbox(s), camp = await openCamp(c, { start: day(0), end: day(2) }); await signUp(s, camp, form(camp, [{ allergies: 'zebranuts' }])); const kid = (await c.api('GET', 'people')).people[0];
+  const add = await c.api('POST', 'team', { email: ' Helper@Example.com ', perms: { checkin: true, role: 'owner' } }); ok(add.ok && add.mail === 'sent' && add.team.length === 2 && add.team[1].email === 'helper@example.com' && !add.team[1].perms.health && !add.team[1].perms.pay, 'a helper is added with health notes and payments off', add);
+  ok(/You can help run camp/.test(box.to('helper@example.com')[0].subject) && box.to('helper@example.com')[0].text.includes(s.url), 'and gets an email with the address');
+  ok((await c.api('POST', 'team', { email: 'helper@example.com' })).error === 'check' && (await c.api('POST', 'team', { email: 'nope' })).error === 'check', 'twice, or a bad address, is refused');
+  delete s.env.EMAIL; const h = await signIn(s, 'helper@example.com'), as = (m, p, b) => call(s, m, c.base + p, b, h.token), id = add.team[1].id; ok(h.orgs.length === 1 && h.orgs[0].role === 'helper' && h.orgs[0].perms.checkin, 'signing in with that email opens the club', h.orgs);
+  const D = 'camps/' + camp.id + '/day?day=' + day(0), d1 = await as('GET', D); ok(d1.kids.length === 1 && d1.kids[0].health === true && !d1.kids[0].notes && !/zebra|price|owed/.test(d1._text) && d1.kids[0].ec.phone, 'the helper gets the day list with contacts, without notes or money', d1);
+  for (const [m, p, b] of [['GET', 'people/' + kid.id + '/health'], ['POST', 'people/' + kid.id + '/paid', { how: 'cash', day: day(0) }], ['GET', 'team'], ['POST', 'team', { email: 'x@example.com' }], ['PUT', 'team/' + id, { perms: { health: true } }], ['DELETE', 'team/' + id], ['POST', 'camps/' + camp.id + '/mail', {}], ['GET', 'camps/' + camp.id + '/mail'], ['GET', 'camps/' + camp.id + '/export'], ['GET', 'camps/' + camp.id + '/waivers'], ['POST', 'people/' + kid.id + '/move', {}]]) ok((await as(m, p, b)).error === 'not_allowed', 'refused for the helper: ' + m + ' ' + p.replace(/[a-f0-9]{16}/, 'id'));
+  await c.api('PUT', 'team/' + id, { perms: { checkin: false, pay: true, health: true } }); ok((await as('GET', D)).error === 'not_allowed' && (await as('POST', 'camps/' + camp.id + '/day', { day: day(0), now: Date.now(), ops: [] })).error === 'not_allowed' && (await as('GET', 'camps/' + camp.id + '/roster')).error === 'not_allowed', 'check-in off is refused by the server'); ok((await as('GET', 'people/' + kid.id + '/health')).allergies === 'zebranuts', 'health on works at once');
+  await c.api('PUT', 'team/' + id, { perms: { checkin: true, health: true } }); const d2 = await as('GET', D); ok(d2.kids[0].notes.a === 'zebranuts', 'with both, the notes are in the day list'); await as('GET', D); await as('GET', D); const lg = s.DB._db.prepare('SELECT * FROM healthlog WHERE uid = ?').all(id); ok(lg.length === 2, 'that is written down once a day, beside the earlier opening', lg);
+  const me = (await c.api('GET', 'team')).team[0]; ok(me.role === 'owner' && (await c.api('DELETE', 'team/' + me.id)).error === 'not_allowed' && (await c.api('PUT', 'team/' + me.id, { perms: {} })).error === 'not_allowed', 'the organizer can\'t be removed or limited');
+  const rm = await c.api('DELETE', 'team/' + id); ok(rm.team.length === 1 && (await as('GET', D))._status === 404 && (await call(s, 'GET', '/api/me', undefined, h.token)).orgs.length === 0, 'a removed helper is out at once, on a phone that is still signed in', rm);
+  await s.close();
+});
+
+await part('camp day', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'C'), camp = await openCamp(c, { start: day(0), end: day(4) }, [{ name: 'A', cap: 9, price: 0 }, { name: 'Later', cap: 9, price: 0, start: day(2), end: day(3) }]); await signUp(s, camp, form(camp, [{}, { first: 'Blake' }, { first: 'Casey', group: camp.groups[1].id }, { first: 'Wait', wait: true }]));
+  const other = await openCamp(c, { name: 'Other' }); await signUp(s, other, form(other, [{ first: 'Zed' }])); const zed = (await c.api('GET', 'people?camp=' + other.id)).people[0], T = day(0), U = 'camps/' + camp.id + '/day', get = d => c.api('GET', U + '?day=' + d), t0 = Date.now(), post = (ops, o) => c.api('POST', U, Object.assign({ day: T, now: Date.now(), ops: ops.map(x => Object.assign({ day: T }, x)) }, o));
+  const d = await get(T); ok(d.kids.map(k => k.first).join() === 'Avery,Blake' && d.groups.length === 1, 'today\'s list has the groups that run today, without the waitlist', d); ok((await get(day(1))).kids && (await get(day(2))).error === 'not_today' && (await get(day(-1))).error === 'not_a_camp_day' && (await get('x')).error === 'not_a_camp_day', 'tomorrow can be saved ahead; other days are not given out');
+  const [A, B] = d.kids.map(k => k.id), mk = (r, k) => r.marks.find(m => m.k === k); let r = await post([{ k: A, f: 'i', v: t0, at: t0 }]); ok(mk(r, A).i === t0 && !mk(r, B), 'checked in', r);
+  r = await post([{ k: A, f: 'o', v: t0 + 5, at: t0 + 5, who: 'Robin' }, { k: A, f: 'i', v: t0, at: t0 }]); ok(mk(r, A).o && mk(r, A).who === 'Robin' && mk(r, A).i === t0, 'signed out with who picked up; the same check-in again changes nothing', r);
+  r = await post([{ k: A, f: 'o', v: 0, at: t0 + 3 }]); ok(mk(r, A).o > 0, 'an older change arriving late loses'); r = await post([{ k: A, f: 'o', v: 0, at: Date.now() }]); ok(mk(r, A).o === 0 && mk(r, A).who === '' && mk(r, A).i === t0, 'a newer one wins: the sign-out is taken back');
+  /* a phone two hours fast, offline since before the other helper's change */
+  const n = Date.now(); await post([{ k: B, f: 'i', v: n - 1000, at: n - 1000 }]); r = await c.api('POST', U, { day: T, now: n + 7200000, ops: [{ day: T, k: B, f: 'i', v: 0, at: n + 7200000 - 60000 }] }); ok(mk(r, B).i === n - 1000, 'a fast clock doesn\'t make an old change look new', mk(r, B));
+  r = await post([{ k: B, f: 'i', v: n + 9e9, at: n + 9e9 }]); ok(mk(r, B).ia <= Date.now() + 5, 'a time in the future is brought back to now'); r = await post([{ k: zed.id, f: 'i', v: n, at: n }, { k: 'k0000000000000000', f: 'i', v: n, at: n }, { k: A, f: 'x', v: 1, at: 1 }, null, { k: A, f: 'i', v: 5, at: n, day: day(-30) }, { k: A, f: 'i', v: 5, at: n, day: day(3) }]); ok(r.ok && r.marks.length === 2 && s.DB._db.prepare('SELECT COUNT(*) n FROM att').get().n === 2, 'another camp\'s child, nonsense and wrong days are left out', r);
+  s.env.NOW = () => Date.now() + 5 * 86400000; const late = await c.api('POST', U, { day: day(4), now: Date.now() + 5 * 86400000, ops: [{ day: T, k: A, f: 'o', v: n + 50, at: n + 50 + 1000, who: 'Aunt Sam' }] }); ok(late.ok && s.DB._db.prepare('SELECT who FROM att WHERE kid = ?').get(A).who === 'Aunt Sam', 'a phone that was off for days still gets its sign-out saved', late); delete s.env.NOW;
+  const l0 = (await get(T)).list; await signUp(s, camp, form(camp, [{ first: 'New', group: camp.groups[1].id }])); ok((await post([])).list !== l0, 'phones can tell that a child was added');
+  const e = await c.api('GET', 'camps/' + camp.id + '/export'); ok(e.days.some(x => x.kid === A && x.who === 'Aunt Sam'), 'the times are in the Excel data', e.days); const ro = await c.api('GET', 'camps/' + camp.id + '/roster'); ok(ro.kids.length === 4 && ro.groups.length === 2, 'the roster has every group');
+  await s.close();
+});
+
+await part('moving groups', async () => {
+  const s = await startSite(), box = mailbox(s), c = await club(s, 'coach@example.com', 'C'), camp = await openCamp(c, { sib: 2000 }, [{ name: 'A', cap: 3, price: 10000 }, { name: 'B', cap: 1, price: 15000 }]), [A, B] = camp.groups.map(g => g.id); await signUp(s, camp, form(camp, [{}, { first: 'Blake' }, { first: 'Wes', wait: true }])); box.length = 0;
+  const all = async () => (await c.api('GET', 'people?camp=' + camp.id)).people, by = async n => (await all()).find(p => p.first === n), mv = (k, o) => c.api('POST', 'people/' + k.id + '/move', Object.assign({ to: B, from: k.group }, o)); const av = await by('Avery'), bl = await by('Blake'), we = await by('Wes');
+  const r = await mv(bl, { price: true, tell: true }); const b2 = await by('Blake'); ok(r.ok && r.mail === 'sent' && b2.group === B && b2.price === 15000 && b2.off === 2000 && counted(s), 'moved, at the new price with the sibling discount', b2); ok(/Your sign-up changed/.test(box[0].subject) && /Blake: B/.test(box[0].text), 'and the family is told', box[0].text);
+  ok((await mv(bl)).error === 'changed', 'a second tap changes nothing'); ok((await mv(av)).error === 'full' && counted(s) && (await by('Avery')).group === A, 'a full group is refused and nothing is half done'); ok((await mv(av, { raise: true })).ok && counted(s) && (await by('Avery')).price === 10000, 'or gets one more spot, with the old price kept');
+  ok((await mv(we)).ok && counted(s) && (await by('Wes')).group === B, 'a waiting child moves to the other waitlist'); const o2 = await openCamp(c); ok((await c.api('POST', 'people/' + we.id + '/move', { to: o2.groups[0].id, from: B })).error === 'bad_request', 'not to another camp\'s group');
+  const k = await Promise.all(Array.from({ length: 6 }, (_, i) => mv({ id: av.id, group: B }, { to: A }))); ok(k.filter(x => x.ok).length === 1 && counted(s), 'six taps at once move once', k.map(x => x.error || 'ok'));
+  await s.close();
+});
+
+await part('clean-up date', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'C'), box = mailbox(s), D = 86400000, camp = await openCamp(c, { start: day(0), end: day(1) }), empty = await openCamp(c, { name: 'Empty', start: day(0), end: day(1) }), cnt = t => s.DB._db.prepare('SELECT COUNT(*) n FROM ' + t).get().n; await signUp(s, camp, form(camp, [{ allergies: 'zebra' }]));
+  s.DB._db.exec('UPDATE sessions SET last = 9000000000000');   // this coach stays signed in while the clock moves
+  const kid = (await c.api('GET', 'people')).people[0]; await c.api('POST', 'people/' + kid.id + '/paid', { how: 'cash', day: day(0) }); await c.api('GET', 'people/' + kid.id + '/health'); await c.api('POST', 'camps/' + camp.id + '/day', { day: day(0), now: Date.now(), ops: [{ day: day(0), k: kid.id, f: 'i', v: Date.now(), at: Date.now() }] }); await c.api('POST', 'camps/' + camp.id + '/mail', { to: 'all', subject: 'a', body: 'b', n: 1, once: hex(16) });
+  const w = camp.wipe, y = String(+camp.end.slice(0, 4) + 1); ok(w.startsWith(y) && w.slice(5, 7) === camp.end.slice(5, 7), 'set to 12 months after camp from the start', w); box.length = 0;
+  const at = async (d, h) => { s.env.NOW = () => Date.parse(d) + (h || 12) * 3600000; await s.cron(); }, add = n => new Date(Date.parse(w) + n * D).toISOString().slice(0, 10);
+  await at(add(-16)); ok(box.length === 0 && cnt('kids') === 1, 'nothing 16 days before'); await at(add(-14)); await at(add(-14), 13); await at(add(-8)); await at(add(-1)); ok(box.length === 1 && box[0].to === 'coach@example.com' && /deleted on/.test(box[0].subject) && box[0].text.includes('?camp=' + camp.id) && cnt('kids') === 1, 'warned once, 14 days before', box.map(b => b.subject));
+  await at(add(0)); ok(['kids', 'signups', 'pays', 'links', 'att', 'mailq', 'msgs', 'healthlog'].every(t => cnt(t) === 0), 'on the day everything about families is gone', ['kids', 'signups', 'pays', 'links', 'att', 'mailq', 'msgs', 'healthlog'].map(cnt)); const a = (await c.api('GET', 'camps/' + camp.id)).camp; ok(a && a.wiped && a.groups[0].taken === 0 && a.waiver && a.status === 'closed' && (await c.api('POST', 'camps/' + camp.id + '/copy', {})).ok, 'the camp\'s setup stays and can be copied', a); ok(box.length === 1 && (await c.api('GET', 'camps/' + empty.id)).camp.wiped === '', 'a camp nobody signed up for brings no email');
+  /* a cron that did not run for a month still warns first */
+  delete s.env.NOW; const c2 = await openCamp(c, { start: day(0), end: day(1) }); await signUp(s, c2, form(c2, [{}])); box.length = 0; await at(add(40)); ok(box.length === 1 && cnt('kids') === 1, 'late: it warns and waits'); await at(add(50)); ok(cnt('kids') === 1, 'for two weeks'); await at(add(54)); ok(cnt('kids') === 0, 'and then deletes');
+  delete s.env.NOW; const c3 = await openCamp(c, { start: day(0), end: day(1) }), p = o => c.api('PUT', 'camps/' + c3.id, o); ok((await p({ keep: 24 })).camp.wipe > c3.wipe && (await p({ keep: 5 })).error === 'check', 'the organizer can choose another time'); s.env.NOW = () => Date.now() + 300 * D; const sh = (await p({ keep: 1 })).camp; ok(sh.wipe === new Date(Date.now() + 315 * D).toISOString().slice(0, 10), 'a shorter one never deletes sooner than 15 days from now', sh.wipe); const same = (await p({ desc: 'x' })).camp; ok(same.wipe === sh.wipe, 'other changes leave the date alone');
+  await s.close();
+});
+
+await part('signed waivers', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'C'), camp = await openCamp(c, {}, [{ name: 'A', cap: 99, price: 0 }], 'First words'); for (let i = 0; i < 3; i++) await signUp(s, camp, form(camp, [{}])); await c.api('PUT', 'camps/' + camp.id + '/waiver', { text: 'Second words' }); const now = (await call(s, 'GET', '/api/c/' + camp.slug)).camp; let last; for (let i = 0; i < 41; i++) last = await signUp(s, camp, form(Object.assign({}, camp, { waiver: now.waiver }), [{}]));
+  const a = await c.api('GET', 'camps/' + camp.id + '/waivers'), b = await c.api('GET', 'camps/' + camp.id + '/waivers?after=' + a.next); ok(a.rows.length === 40 && b.rows.length === 4 && b.next === null && a.texts.length === 2 && a.rows[0].waiver !== a.rows[5].waiver, 'all of them, in lots of 40, each with the words it signed', [a.rows.length, b.rows.length]);
+  const w = await call(s, 'GET', '/api/p/' + last.token + '/waiver'); ok(w.text === 'Second words' && w.signed.name === 'Robin Sample', 'a parent can fetch the waiver they signed', w); ok((await call(s, 'GET', '/api/p/' + hex(20) + '/waiver'))._status === 404, 'a made-up link gets nothing'); await s.close();
 });
 
 await part('older database', async () => {

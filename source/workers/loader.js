@@ -2,7 +2,7 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't3';
+const LOADER = 't4';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
@@ -16,9 +16,17 @@ const FORM_BURST = 80, FORM_WINDOW = 600000;   // sign-ups from one address to o
 const HEALTH_DAYS = 30;           // health notes are deleted this many days after camp
 const OFFER_HOURS = 48;           // how long an offered waitlist spot is held
 const MAX_PAYS = 60;              // payments kept for one family
+const KEEP = [1, 3, 6, 12, 24];   // months the families' details can be kept after camp; 12 unless the organizer picks another
+const WARN_DAYS = 14;             // days between the warning and the clean-up
+const MAX_HELPERS = 20;
+const LATE_DAYS = 14;             // a phone that was offline can still send its check-ins this many days later
+const MAIL_LOT = 40, MAIL_LOT_CRON = 150;      // emails sent right after a tap, and on each 5-minute run
+const MAIL_TRIES = 6, MAIL_WAIT = [5, 15, 60, 240, 720];   // minutes before each new try
+const SAME_ADDRESS = 6, CAMP_MAILS = 400, CAMP_MESSAGES = 10;   // confirmations a day to one address and for one camp; group messages a day for one camp
 const SALT = 'camptally:';
 /* Bindings and secrets. DB: the database. HEALTH_KEY (secret): 32 random bytes in base64, scrambles health notes; if lost, notes
-   already saved can't be opened. ADMIN_PASSWORD (secret): manual install page. EMAIL + MAIL_FROM: Cloudflare Email.
+   already saved can't be opened. ADMIN_PASSWORD (secret): manual install page. EMAIL + MAIL_FROM: Cloudflare Email. SITE_URL: this
+   site's address, for the links in emails. All three are needed before any queued email goes out.
    TEST SITE ONLY: DEV_CODES=1 shows the sign-in code on screen when no email could be sent. Never set it on the live site. */
 
 const DAY = 86400000;
@@ -53,7 +61,7 @@ async function ready(env) {
     T("orgs (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, logo TEXT, logov TEXT, reply TEXT NOT NULL DEFAULT '', payto TEXT NOT NULL DEFAULT '', by TEXT NOT NULL, created INTEGER NOT NULL)"),
     T("members (org TEXT NOT NULL, uid TEXT NOT NULL, role TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '{}', added INTEGER NOT NULL, PRIMARY KEY (org, uid))"),
     /* d holds the camp's details as JSON; first and last day are columns so lists and clean-up can use them */
-    T("camps (id TEXT PRIMARY KEY, org TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, start TEXT NOT NULL, fin TEXT NOT NULL, d TEXT NOT NULL, waiver TEXT, created INTEGER NOT NULL)"),
+    T("camps (id TEXT PRIMARY KEY, org TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, start TEXT NOT NULL, fin TEXT NOT NULL, d TEXT NOT NULL, waiver TEXT, created INTEGER NOT NULL, wipe TEXT, warned INTEGER, wiped TEXT)"),
     /* taken = spots held. The CHECK is what stops two parents getting the same last spot: the database refuses the second one */
     T('cgroups (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, d TEXT NOT NULL, sort INTEGER NOT NULL, price INTEGER NOT NULL, cap INTEGER NOT NULL, taken INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, CHECK (taken <= cap AND taken >= 0 AND waiting >= 0))'),
     T('waivers (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, body TEXT NOT NULL, at INTEGER NOT NULL)'),
@@ -64,18 +72,23 @@ async function ready(env) {
     T("pays (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, amt INTEGER NOT NULL, how TEXT NOT NULL, day TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', uid TEXT NOT NULL, at INTEGER NOT NULL)"),
     /* more private links to the same sign-up, for offers and lost links. id is the link's hash */
     T('links (id TEXT PRIMARY KEY, org TEXT NOT NULL, signup TEXT NOT NULL REFERENCES signups(id) ON DELETE CASCADE, at INTEGER NOT NULL)'),
+    /* emails waiting, sent and refused. The id is made from what the email is for, so the same one can't be queued twice. d holds no
+       private link: that is made fresh at the moment of sending */
+    T("mailq (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT REFERENCES camps(id) ON DELETE CASCADE, signup TEXT REFERENCES signups(id) ON DELETE CASCADE, kind TEXT NOT NULL, addr TEXT NOT NULL, d TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, why TEXT, tries INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, at INTEGER NOT NULL)"),
+    T('msgs (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, aud TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, n INTEGER NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
+    /* camp day: i and o are the times in and out (0 = taken back), who picked up. ia and oa are when each was tapped: the newest tap wins */
+    T("att (org TEXT NOT NULL, camp TEXT NOT NULL, kid TEXT NOT NULL REFERENCES kids(id) ON DELETE CASCADE, day TEXT NOT NULL, i INTEGER NOT NULL DEFAULT 0, ia INTEGER NOT NULL DEFAULT 0, iu TEXT, o INTEGER NOT NULL DEFAULT 0, oa INTEGER NOT NULL DEFAULT 0, ou TEXT, who TEXT NOT NULL DEFAULT '', PRIMARY KEY (kid, day))"),
     T('healthlog (id TEXT PRIMARY KEY, org TEXT NOT NULL, kid TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
-    I('camps_org ON camps (org)'), I('cgroups_camp ON cgroups (org, camp)'), I('waivers_camp ON waivers (org, camp)'), I('signups_camp ON signups (org, camp)'), I('kids_camp ON kids (org, camp)'), I('kids_signup ON kids (org, signup)'), I('members_uid ON members (uid)'), I('healthlog_kid ON healthlog (org, kid)'), I('pays_signup ON pays (org, signup)'), I('pays_camp ON pays (org, camp)'), I('links_signup ON links (org, signup)')
+    I('camps_org ON camps (org)'), I('cgroups_camp ON cgroups (org, camp)'), I('waivers_camp ON waivers (org, camp)'), I('signups_camp ON signups (org, camp)'), I('kids_camp ON kids (org, camp)'), I('kids_signup ON kids (org, signup)'), I('members_uid ON members (uid)'), I('healthlog_kid ON healthlog (org, kid)'), I('pays_signup ON pays (org, signup)'), I('pays_camp ON pays (org, camp)'), I('links_signup ON links (org, signup)'), I('mailq_due ON mailq (status, due)'), I('mailq_camp ON mailq (org, camp)'), I('mailq_signup ON mailq (org, signup)'), I('msgs_camp ON msgs (org, camp)'), I('att_day ON att (org, camp, day)')
   ]);
   await newColumns(env);
   ensured = true;
 }
 /* tables made by an earlier version don't have the newest columns. Two copies of the Worker may both try; the second one's error is fine */
 async function newColumns(env) {
-  const run = q => env.DB.prepare(q).run();
-  try { await run('SELECT offer, why FROM kids LIMIT 1'); } catch (e) {
-    for (const c of ['offer INTEGER', 'why TEXT']) try { await run('ALTER TABLE kids ADD COLUMN ' + c); } catch (x) { if (!/duplicate column/i.test(String(x && x.message))) throw x; }
-  }
+  const run = q => env.DB.prepare(q).run(), add = async (t, cols) => { for (const c of cols) try { await run('ALTER TABLE ' + t + ' ADD COLUMN ' + c); } catch (x) { if (!/duplicate column/i.test(String(x && x.message))) throw x; } };
+  try { await run('SELECT offer, why FROM kids LIMIT 1'); } catch (e) { await add('kids', ['offer INTEGER', 'why TEXT']); }
+  try { await run('SELECT wipe, warned, wiped FROM camps LIMIT 1'); } catch (e) { await add('camps', ['wipe TEXT', 'warned INTEGER', 'wiped TEXT']); await run("UPDATE camps SET wipe = MAX(date(fin, '+12 months'), date('now', '+15 days')) WHERE wipe IS NULL"); }
 }
 /* The wall between organizers. Every query on an organizer's rows is made here: the organizer id is always ?1, and a query
    that does not use it is refused. (tests/server.test.mjs also fails if any code goes around this.) */
@@ -88,7 +101,7 @@ function scoped(env, org) {
   };
   return { org, st, first: (sql, ...a) => st(sql, ...a).first(), all: async (sql, ...a) => (await st(sql, ...a).all()).results || [], run: (sql, ...a) => st(sql, ...a).run(), batch: list => env.DB.batch(list) };
 }
-/* The only four jobs that look across organizers, each named. */
+/* The only six jobs that look across organizers, each named. */
 const sys = (env, why, sql, ...a) => env.DB.prepare(sql).bind(...a);
 
 /* fixed-window rate limit, counted in one step so a burst can't slip past it */
@@ -140,9 +153,9 @@ async function who(request, env) {
   return { th, id: r.id, email: r.email, name: r.name, look: r.look ? JSON.parse(r.look) : null };
 }
 const userOut = u => ({ id: u.id, email: u.email, name: u.name, look: u.look || null });
-async function mail(env, to, subject, text) {
+async function mail(env, to, m) {
   if (!env.EMAIL || !env.MAIL_FROM) return false;
-  await env.EMAIL.send({ to, from: env.MAIL_FROM, subject, text }); return true;
+  await env.EMAIL.send(Object.assign({ to, from: { email: env.MAIL_FROM, name: m.from || 'CampTally' }, subject: m.subject, html: m.html, text: m.text }, m.reply ? { replyTo: m.reply } : {})); return true;
 }
 const orgOut = (o, m) => ({ id: o.id, name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null, reply: o.reply, payTo: o.payto, role: m.role, perms: permsOf(m) });
 const permsOf = m => (m.role === 'owner' ? { checkin: true, pay: true, health: true } : (p => ({ checkin: !!p.checkin, pay: !!p.pay, health: !!p.health }))(JSON.parse(m.perms || '{}')));
@@ -158,7 +171,7 @@ async function auth(request, env, op) {
     const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     await env.DB.prepare('INSERT OR REPLACE INTO logins (email, code, exp, tries) VALUES (?1, ?2, ?3, 0)').bind(email, await sha('code:' + email + ':' + code), t + CODE_MINUTES * 60000).run();
     let sent = false, failed = false;
-    try { sent = await mail(env, email, 'Your CampTally code: ' + code, 'Your CampTally sign-in code is ' + code + '.\nIt works for ' + CODE_MINUTES + ' minutes. If you did not ask for it, ignore this email.'); } catch (e) { failed = true; }
+    try { sent = await mail(env, email, Object.assign({ subject: 'Your CampTally code: ' + code }, letter({ name: 'CampTally', color: '#1f3264' }, [{ h: 'Your sign-in code' }, { big: code }, { p: 'It works for ' + CODE_MINUTES + ' minutes. If you did not ask for it, ignore this email.' }], ''))); } catch (e) { failed = true; }
     if (sent) return json({ ok: true });
     if (env.DEV_CODES === '1') return json({ ok: true, devCode: code });   // test site only
     return failed ? bad('mail_failed', 502) : bad('email_not_set_up', 503);
@@ -220,7 +233,7 @@ function clubFields(b, fresh) {
 const ASK = { ec: true, pickup: true, allergies: true, health: true };
 /* checks the camp details that were sent and leaves the rest as they were */
 function campFields(b, old) {
-  const f = {}, c = Object.assign({ name: '', start: '', end: '' }, old), d = Object.assign({ desc: '', place: '', address: '', bring: '', contact: '', from: '', to: '', payBy: '', payNote: '', etransfer: true, cash: true, sib: 0, ask: Object.assign({}, ASK), qs: [] }, old && old.d);
+  const f = {}, c = Object.assign({ name: '', start: '', end: '' }, old), d = Object.assign({ desc: '', place: '', address: '', bring: '', contact: '', from: '', to: '', payBy: '', payNote: '', etransfer: true, cash: true, sib: 0, keep: 12, ask: Object.assign({}, ASK), qs: [] }, old && old.d);
   if (!old || b.name !== undefined) { c.name = line(b.name, 80); if (!c.name) f.name = 'Give the camp a name'; }
   if (!old || b.start !== undefined) { c.start = b.start; if (!isDay(b.start)) f.start = 'Pick the first day'; }
   if (!old || b.end !== undefined) { c.end = b.end; if (!isDay(b.end)) f.end = 'Pick the last day'; }
@@ -232,6 +245,7 @@ function campFields(b, old) {
   if (b.payBy !== undefined) { d.payBy = b.payBy || ''; if (d.payBy && !isDay(d.payBy)) f.payBy = 'Check the date'; }
   for (const k of ['etransfer', 'cash']) if (b[k] !== undefined) d[k] = b[k] === true;
   if (b.sib !== undefined) { d.sib = b.sib; if (!cents(b.sib)) f.sib = 'Check the amount'; }
+  if (b.keep !== undefined) { d.keep = b.keep; if (!KEEP.includes(b.keep)) f.keep = 'Pick how long to keep it'; }
   if (isObj(b.ask)) for (const k in ASK) if (typeof b.ask[k] === 'boolean') d.ask = Object.assign({}, d.ask, { [k]: b.ask[k] });
   if (b.qs !== undefined) {
     const ids = new Set();
@@ -257,19 +271,23 @@ function groupFields(b) {
 const slugOf = name => (name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'camp') + '-' + [...crypto.getRandomValues(new Uint8Array(5))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 /* a group with a waitlist shows 0 left, so nobody jumps the line when a spot frees up */
 const groupOut = g => Object.assign({ id: g.id, cap: g.cap, price: g.price, taken: g.taken, waiting: g.waiting, left: g.waiting ? 0 : g.cap - g.taken }, JSON.parse(g.d));
-const campOut = (c, groups, waiver) => Object.assign({ id: c.id, slug: c.slug, status: c.status, name: c.name, start: c.start, end: c.fin, created: c.created }, JSON.parse(c.d), { in: groups.reduce((n, g) => n + g.taken, 0), waiting: groups.reduce((n, g) => n + g.waiting, 0), cap: groups.reduce((n, g) => n + g.cap, 0), groups: groups.map(groupOut), waiver: waiver ? { id: waiver.id, text: waiver.body, at: waiver.at } : null });
+const campOut = (c, groups, waiver) => Object.assign({ id: c.id, slug: c.slug, status: c.status, name: c.name, start: c.start, end: c.fin, created: c.created, wipe: c.wipe, wiped: c.wiped || '' }, { keep: 12 }, JSON.parse(c.d), { in: groups.reduce((n, g) => n + g.taken, 0), waiting: groups.reduce((n, g) => n + g.waiting, 0), cap: groups.reduce((n, g) => n + g.cap, 0), groups: groups.map(groupOut), waiver: waiver ? { id: waiver.id, text: waiver.body, at: waiver.at } : null });
 async function getCamp(q, id) {
   const c = await q.first('SELECT * FROM camps WHERE org = ?1 AND id = ?2', id); if (!c) return null;
   const [g, w] = [await q.all('SELECT * FROM cgroups WHERE org = ?1 AND camp = ?2 ORDER BY sort, id', id), c.waiver ? await q.first('SELECT * FROM waivers WHERE org = ?1 AND id = ?2', c.waiver) : null];
   return { row: c, groups: g, waiver: w, out: campOut(c, g, w) };
 }
-const newCampSt = (q, id, c, d, t, waiver, status) => q.st('INSERT INTO camps (id, org, slug, status, name, start, fin, d, waiver, created) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)', id, slugOf(c.name), status || 'draft', c.name, c.start, c.end, JSON.stringify(d), waiver || null, t);
+const newCampSt = (q, id, c, d, t, waiver, status) => q.st('INSERT INTO camps (id, org, slug, status, name, start, fin, d, waiver, created, wipe) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)', id, slugOf(c.name), status || 'draft', c.name, c.start, c.end, JSON.stringify(d), waiver || null, t, wipeOf(c.end, d.keep, t));
+/* the day the families' details go: so many months after the last day, and never sooner than a warning needs */
+const addMonths = (d, n) => { const [y, m, x] = d.split('-').map(Number), last = new Date(Date.UTC(y, m + n, 0)).getUTCDate(); return new Date(Date.UTC(y, m - 1 + n, Math.min(x, last))).toISOString().slice(0, 10); };
+const dayOf = t => new Date(t).toISOString().slice(0, 10);
+const wipeOf = (fin, keep, t) => { const w = addMonths(fin, KEEP.includes(keep) ? keep : 12), soon = addDays(dayOf(t), WARN_DAYS + 1); return w > soon ? w : soon; };
 const newGroupSt = (q, id, camp, g, sort, taken, waiting) => q.st('INSERT INTO cgroups (id, org, camp, d, sort, price, cap, taken, waiting) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9)', id, camp, JSON.stringify(g.d), sort, g.price, g.cap, taken || 0, waiting || 0);
 const newWaiverSt = (q, id, camp, text, at) => q.st('INSERT INTO waivers (id, org, camp, body, at) VALUES (?2, ?1, ?3, ?4, ?5)', id, camp, text, at);
 /* what a parent may see of a camp and its club */
-const publicCamp = (camp, o) => { const { id, created, in: n, waiting, cap, groups, payNote, waiver, ...c } = camp; return { club: { name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null }, camp: Object.assign(c, { groups: groups.map(({ cap, taken, waiting, ...g }) => g), waiver: waiver ? { id: waiver.id, text: waiver.text } : null }) }; };
+const publicCamp = (camp, o) => { const { id, created, in: n, waiting, cap, groups, payNote, waiver, keep, wiped, ...c } = camp; return { club: { name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null }, camp: Object.assign(c, { groups: groups.map(({ cap, taken, waiting, ...g }) => g), waiver: waiver ? { id: waiver.id, text: waiver.text } : null }) }; };
 
-/* ---------- the organizer's routes. who: any = helpers too, owner = the organizer, health = allowed to open health notes, pay = allowed to see and record payments ---------- */
+/* ---------- the organizer's routes. who: any = helpers too, owner = the organizer, health = allowed to open health notes, pay = allowed to see and record payments, checkin = allowed to run camp day ---------- */
 const ROUTES = [
   ['GET', 'club', 'any', async x => json({ org: x.club })],
   ['PUT', 'club', 'owner', saveClub],
@@ -293,26 +311,40 @@ const ROUTES = [
   ['POST', 'people/:kid/pays/:pay', 'pay', switchPay],
   ['DELETE', 'people/:kid/pays/:pay', 'pay', dropPay],
   ['POST', 'people/:kid/spot', 'owner', moveSpot],
-  ['POST', 'people/:kid/link', 'owner', async x => json({ ok: true, link: await freshLink(x) })],
+  ['POST', 'people/:kid/link', 'owner', privateLink],
+  ['POST', 'people/:kid/move', 'owner', moveGroup],
   ['GET', 'camps/:camp/export', 'owner', exportCamp],
+  ['GET', 'camps/:camp/waivers', 'owner', signedWaivers],
+  ['GET', 'camps/:camp/mail', 'owner', mailLog],
+  ['POST', 'camps/:camp/mail/check', 'owner', checkMessage],
+  ['POST', 'camps/:camp/mail', 'owner', sendMessage],
+  ['GET', 'camps/:camp/roster', 'checkin', async x => json(await rosterOf(x))],
+  ['GET', 'camps/:camp/day', 'checkin', dayList],
+  ['POST', 'camps/:camp/day', 'checkin', dayMarks],
+  ['GET', 'team', 'owner', listTeam],
+  ['POST', 'team', 'owner', addHelper],
+  ['PUT', 'team/:user', 'owner', saveHelper],
+  ['POST', 'team/:user/invite', 'owner', inviteAgain],
+  ['DELETE', 'team/:user', 'owner', dropHelper],
   ['GET', 'backup', 'owner', backup],
   ['POST', 'restore', 'owner', restore],
 ];
 const MATCH = ROUTES.map(([m, p, need, fn]) => ({ m, need, fn, keys: [...p.matchAll(/:(\w+)/g)].map(k => k[1]), re: new RegExp('^' + p.replace(/:(\w)\w*/g, '($1[a-f0-9]{16})') + '$') }));
-async function organizer(request, env, path, url) {
+async function organizer(request, env, path, url, ctx) {
   const u = await who(request, env); if (!u) return bad('signed_out', 401);
   const m = /^(o[a-f0-9]{16})\/(.+)$/.exec(path); if (!m) return gone();
   /* someone who is not in this club gets the same answer as for a club that does not exist */
   const row = await env.DB.prepare('SELECT o.id, o.name, o.color, o.logov, o.reply, o.payto, m.role, m.perms FROM members m JOIN orgs o ON o.id = m.org WHERE m.org = ?1 AND m.uid = ?2').bind(m[1], u.id).first(); if (!row) return gone();
   for (const r of MATCH) {
     if (r.m !== request.method) continue; const k = r.re.exec(m[2]); if (!k) continue;
-    const x = { env, url, u, q: scoped(env, row.id), orgRow: row, club: orgOut(row, row), t: nowMs(env) }, id = {}; r.keys.forEach((n, i) => { id[n] = k[i + 1]; });
+    const x = { env, url, u, ctx, q: scoped(env, row.id), orgRow: row, club: orgOut(row, row), t: nowMs(env) }, id = {}; r.keys.forEach((n, i) => { id[n] = k[i + 1]; });
     if (r.need === 'owner' && row.role !== 'owner') return bad('not_allowed', 403);
-    if ((r.need === 'health' || r.need === 'pay') && !x.club.perms[r.need]) return bad('not_allowed', 403);
+    if (Object.hasOwn(x.club.perms, r.need) && !x.club.perms[r.need]) return bad('not_allowed', 403);
     if (id.camp && !(x.camp = await getCamp(x.q, id.camp))) return gone();
     if (id.group && !(x.group = x.camp.groups.find(g => g.id === id.group))) return gone();
     if (id.kid && !(x.kid = await x.q.first('SELECT * FROM kids WHERE org = ?1 AND id = ?2', id.kid))) return gone();
     if (id.pay && !(x.pay = await x.q.first('SELECT * FROM pays WHERE org = ?1 AND id = ?2 AND signup = ?3', id.pay, x.kid.signup))) return gone();
+    if (id.user && !(x.member = await x.q.first('SELECT m.uid, m.role, u.email FROM members m JOIN users u ON u.id = m.uid WHERE m.org = ?1 AND m.uid = ?2', id.user))) return gone();
     if (request.method === 'POST' || request.method === 'PUT') { const { b, err } = await body(request, r.fn === restore ? MAX_BACKUP : 220000); if (err) return err; x.b = b; }
     return r.fn(x);
   }
@@ -336,7 +368,9 @@ async function makeCamp(x) {
 const again = async x => json({ ok: true, camp: (await getCamp(x.q, x.camp.row.id)).out });
 async function saveCamp(x) {
   const o = x.camp.row, r = campFields(x.b, { name: o.name, start: o.start, end: o.fin, d: JSON.parse(o.d) }); if (r.fields) return bad('check', 400, { fields: r.fields });
-  await x.q.run('UPDATE camps SET name = ?3, start = ?4, fin = ?5, d = ?6 WHERE org = ?1 AND id = ?2', o.id, r.c.name, r.c.start, r.c.end, JSON.stringify(r.d)); return again(x);
+  const st = [x.q.st('UPDATE camps SET name = ?3, start = ?4, fin = ?5, d = ?6 WHERE org = ?1 AND id = ?2', o.id, r.c.name, r.c.start, r.c.end, JSON.stringify(r.d))];
+  if (r.c.end !== o.fin || r.d.keep !== x.camp.out.keep) st.push(x.q.st('UPDATE camps SET wipe = ?3, warned = NULL, wiped = NULL WHERE org = ?1 AND id = ?2', o.id, wipeOf(r.c.end, r.d.keep, x.t)));
+  await x.q.batch(st); return again(x);
 }
 async function setStatus(x) {
   const s = x.b.status; if (!['open', 'closed'].includes(s)) return bad('bad_request');
@@ -426,12 +460,212 @@ const lapse = (q, t) => q.batch([
   q.st("UPDATE cgroups SET taken = taken - (SELECT COUNT(*) FROM kids k WHERE k.org = ?1 AND k.grp = cgroups.id AND k.status = 'offer' AND k.offer <= ?2), waiting = waiting + (SELECT COUNT(*) FROM kids k WHERE k.org = ?1 AND k.grp = cgroups.id AND k.status = 'offer' AND k.offer <= ?2) WHERE org = ?1 AND id IN (SELECT grp FROM kids WHERE org = ?1 AND status = 'offer' AND offer <= ?2)", t),
   q.st("UPDATE kids SET status = 'wait' WHERE org = ?1 AND status = 'offer' AND offer <= ?2", t)]);
 /* one more private link to this family's page. Only its hash is kept, so it is shown once */
-async function freshLink(x) { const t = rand(20); await x.q.run('INSERT INTO links (id, org, signup, at) VALUES (?2, ?1, ?3, ?4)', await sha('plink:' + t), x.kid.signup, x.t); return x.url.origin + '/p/' + t; }
+async function freshLink(q, signup, t, site) { const k = rand(20); await q.run('INSERT INTO links (id, org, signup, at) VALUES (?2, ?1, ?3, ?4)', await sha('plink:' + k), signup, t); return site + '/p/' + k; }
+/* the link for the organizer to send, or emailed for them */
+async function privateLink(x) {
+  if (x.b.email !== true) return json({ ok: true, link: await freshLink(x.q, x.kid.signup, x.t, x.url.origin) });
+  if (!(await allow(x.env, 'lk:' + x.kid.signup, 10, DAY))) return bad('slow_down', 429);
+  return json({ ok: true, mail: await mailFamily(x, x.kid.status === 'offer' ? 'offer' : 'link', x.kid.status === 'offer' ? { kid: x.kid.id, tz: tzOf(x.b.tz) } : {}) });
+}
 async function moveSpot(x) {
   const { do: what, from } = x.b; if (!Object.hasOwn(MOVES, String(what)) || what === 'no') return bad('bad_request');
   const o = { raise: x.b.raise === true }; if (what === 'offer') { await lapse(x.q, x.t); o.until = x.t + OFFER_HOURS * 3600000; const c = await x.q.first('SELECT d FROM camps WHERE org = ?1 AND id = ?2', x.kid.camp); o.sib = JSON.parse(c.d).sib || 0; }
   const r = await move(x.q, x.kid, what, String(from), o); if (r !== 'ok') return bad(r, 409);
-  return json(Object.assign({ ok: true }, what === 'offer' ? { until: o.until, link: await freshLink(x) } : {}));
+  return json(Object.assign({ ok: true }, what === 'offer' ? { until: o.until, link: await freshLink(x.q, x.kid.signup, x.t, x.url.origin), mail: await mailFamily(x, 'offer', { kid: x.kid.id, tz: tzOf(x.b.tz) }) } : {}));
+}
+/* to another group of the same camp. Both groups' counts and the child change together, or nothing does */
+async function moveGroup(x) {
+  if (x.b.from !== x.kid.grp) return bad('changed', 409);
+  const k = x.kid, to = await x.q.first('SELECT * FROM cgroups WHERE org = ?1 AND id = ?2 AND camp = ?3', String(x.b.to), k.camp); if (!to || to.id === k.grp || k.status === 'out') return bad('bad_request');
+  const w = k.status === 'wait' ? 1 : 0, still = ' AND EXISTS (SELECT 1 FROM kids WHERE org = ?1 AND id = ?3 AND grp = ?4 AND status = ?5)', a = [k.id, k.grp, k.status, 1 - w, w], price = x.b.price === true;
+  try {
+    const r = await x.q.batch([x.q.st('UPDATE cgroups SET taken = taken - ?6, waiting = waiting - ?7 WHERE org = ?1 AND id = ?2' + still, k.grp, ...a),
+      x.q.st('UPDATE cgroups SET cap = CASE WHEN ?8 = 1 AND taken + ?6 > cap THEN cap + 1 ELSE cap END, taken = taken + ?6, waiting = waiting + ?7 WHERE org = ?1 AND id = ?2' + still, to.id, ...a, x.b.raise === true ? 1 : 0),
+      x.q.st('UPDATE kids SET grp = ?5, off = CASE WHEN ?6 = 1 THEN MIN(off, ?7) ELSE off END, price = CASE WHEN ?6 = 1 THEN ?7 ELSE price END WHERE org = ?1 AND id = ?2 AND grp = ?3 AND status = ?4', k.id, k.grp, k.status, to.id, price ? 1 : 0, to.price)]);
+    if (!r[2].meta.changes) return bad('changed', 409);
+  } catch (e) { if (/CHECK/i.test(String(e && e.message))) return bad('full', 409); throw e; }
+  return json(Object.assign({ ok: true }, x.b.tell === true ? { mail: await mailFamily(x, 'update', {}) } : {}));
+}
+
+/* ---------- emails ---------- */
+const mailOn = env => !!(env.EMAIL && env.MAIL_FROM && env.SITE_URL);
+const mailId = async (org, what) => 'e' + (await sha('mail:' + org + ':' + what)).slice(0, 16);
+/* with no email set up the row says so at once, instead of waiting for a day that may come months later */
+const mailSt = (env, q, id, o) => q.st('INSERT INTO mailq (id, org, camp, signup, kind, addr, d, status, why, due, at) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10) ON CONFLICT(id) DO NOTHING', id, o.camp || null, o.signup || null, o.kind, o.addr, JSON.stringify(o.d || {}), mailOn(env) ? 'wait' : 'no', mailOn(env) ? null : 'off', o.t);
+/* one email to this child's family, now. Says what became of it: sent, wait or no */
+async function mailFamily(x, kind, d) {
+  const s = await x.q.first("SELECT d ->> '$.parent.email' AS e FROM signups WHERE org = ?1 AND id = ?2", x.kid.signup), id = await mailId(x.q.org, kind + ':' + x.kid.signup + ':' + x.t);
+  await mailSt(x.env, x.q, id, { camp: x.kid.camp, signup: x.kid.signup, kind, addr: s.e, d, t: x.t }).run(); return sendOne(x.env, x.q, id);
+}
+/* the whole queue in small lots, a few at a time. Group messages wait behind the ones a family is waiting for */
+async function sendMails(env, max) {
+  if (!mailOn(env)) return; const t = nowMs(env), hold = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'mailhold'").first(); if (hold && Number(hold.v) > t) return;
+  const rows = (await sys(env, 'send emails', "SELECT id, org FROM mailq WHERE status = 'wait' AND due <= ?1 ORDER BY kind = 'msg', due, rowid LIMIT ?2", t, max).all()).results || []; let stop = false;
+  const lane = async () => { while (rows.length && !stop) { const r = rows.shift(); if ((await sendOne(env, scoped(env, r.org), r.id)) === 'stop') stop = true; } };
+  await Promise.all([lane(), lane(), lane(), lane()]);
+}
+const NEVER = { E_RECIPIENT_NOT_ALLOWED: 'test', E_RECIPIENT_SUPPRESSED: 'bounced', E_VALIDATION_ERROR: 'refused', E_FIELD_MISSING: 'refused', E_CONTENT_TOO_LARGE: 'refused' };
+async function sendOne(env, q, id) {
+  /* claimed first, in one step: whoever claims it is the only one who sends it */
+  const t = nowMs(env), m = await q.first("UPDATE mailq SET status = 'send', tries = tries + 1, due = ?3 WHERE org = ?1 AND id = ?2 AND status = 'wait' RETURNING *", id, t); if (!m) { const r = await q.first('SELECT status FROM mailq WHERE org = ?1 AND id = ?2', id); return r ? r.status : 'no'; }
+  const set = (status, why, due, back) => q.run('UPDATE mailq SET status = ?3, why = ?4, due = ?5, tries = tries - ?6 WHERE org = ?1 AND id = ?2', id, status, why || null, due || t, back ? 1 : 0);
+  let w; try { w = await compose(env, q, m, t); } catch (e) { console.error('email not written', m.kind, String(e && e.message || e).slice(0, 120)); await set('no', 'failed'); return 'no'; }
+  if (!w) { await set('no', 'old'); return 'no'; }
+  try { await mail(env, m.addr, w); } catch (e) {
+    const c = String(e && e.code || ''); console.error('email not sent', m.kind, c || 'no code');
+    if (NEVER[c]) { await set('no', NEVER[c]); return 'no'; }
+    if (/DAILY_LIMIT|ACCOUNT_SUSPENDED|SENDER_|NOT_READY/.test(c)) { await env.DB.prepare("INSERT OR REPLACE INTO appmeta (k, v) VALUES ('mailhold', ?1)").bind(String(t + 3600000)).run(); await set('wait', 'limit', t, true); return 'stop'; }
+    if (c === 'E_RATE_LIMIT_EXCEEDED') { await set('wait', 'busy', t + 120000, true); return 'stop'; }
+    if (!c) { await set('no', 'unsure'); return 'no'; }   // no answer at all: it may have gone, and nobody should get two
+    if (m.tries >= MAIL_TRIES) { await set('no', 'failed'); return 'no'; }
+    await set('wait', 'busy', t + MAIL_WAIT[m.tries - 1] * 60000); return 'wait';
+  }
+  await set('sent'); return 'sent';
+}
+/* how an email looks: one white card with the club's colour on top. The same parts make the plain-text copy */
+const inkOn = h => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.183 ? '#101010' : '#ffffff'; };
+/* only full https addresses in the text become links, exactly as typed */
+function letter(club, parts, foot, inbox) {
+  const e = escHtml, F = 'font-family:Arial,Helvetica,sans-serif;', ink = inkOn(club.color), br = t => String(t).split(/(https:\/\/[^\s<>"']+)/).map((u, i) => { if (i % 2 === 0) return e(u); const end = /[.,;:!?)]*$/.exec(u)[0], a = e(u.slice(0, u.length - end.length)); return '<a href="' + a + '" style="color:#1f3264">' + a + '</a>' + end; }).join('').replace(/\n/g, '<br>'), first = parts.find(p => p.p) || { p: '' };
+  const row = (h, pad) => '<tr><td style="padding:' + (pad || '0 24px 14px') + ';' + F + 'font-size:16px;line-height:24px;color:#1b1917">' + h + '</td></tr>';
+  const html = parts.map(p => (p.h ? row('<h1 style="margin:0;font-size:22px;line-height:28px;color:#1b1917">' + e(p.h) + '</h1>') : p.big ? row('<span style="font-size:34px;line-height:42px;font-weight:bold;letter-spacing:4px">' + e(p.big) + '</span>') : p.b ? row('<b>' + e(p.b) + '</b><br>' + br(p.t) + (p.link ? '<br><a href="' + e(p.link[1]) + '" style="color:#1f3264">' + e(p.link[0]) + '</a>' : '')) :
+    p.btn ? '<tr><td style="padding:4px 24px 20px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="' + club.color + '" style="background-color:' + club.color + ';border-radius:12px"><a href="' + e(p.btn[1]) + '" style="display:block;padding:15px 26px;' + F + 'font-size:17px;line-height:22px;font-weight:bold;color:' + ink + ';text-decoration:none">' + e(p.btn[0]) + '</a></td></tr></table></td></tr>' : row(br(p.p)))).join('');
+  return {
+    html: '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>' + e(club.name) + '</title></head><body style="margin:0;padding:0;background-color:#f5f3ef"><div style="display:none;max-height:0;overflow:hidden">' + e(inbox || first.p).slice(0, 140) + '</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f3ef" style="background-color:#f5f3ef"><tr><td align="center" style="padding:20px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:600px;background-color:#ffffff;border-radius:16px"><tr><td bgcolor="' + club.color + '" style="background-color:' + club.color + ';border-radius:16px 16px 0 0;padding:16px 24px;' + F + 'font-size:18px;line-height:24px;font-weight:bold;color:' + ink + '">' + (club.logo ? '<img src="' + e(club.logo) + '" width="40" height="40" alt="" style="vertical-align:middle;border-radius:8px;margin-right:12px;background-color:#ffffff;object-fit:contain">' : '') + e(club.name) + '</td></tr><tr><td style="height:20px;line-height:20px;font-size:1px">&nbsp;</td></tr>' + html + (foot ? '<tr><td style="padding:14px 24px 20px;border-top:1px solid #e4dfd6;' + F + 'font-size:13px;line-height:19px;color:#5d5750">' + br(foot) + '</td></tr>' : '') + '</table></td></tr></table></body></html>',
+    text: parts.map(p => p.h || p.big || (p.b ? p.b + '\n' + p.t + (p.link ? '\n' + p.link[1] : '') : p.btn ? p.btn[0] + ':\n' + p.btn[1] : p.p)).join('\n\n') + (foot ? '\n\n--\n' + foot : '') + '\n'
+  };
+}
+const dOut = d => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(d + 'T00:00:00Z'));
+const tOut = v => { const [h, m] = v.split(':').map(Number); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' am' : ' pm'); };
+const whenOut = (a, b, from, to) => dOut(a) + (b && b !== a ? ' to ' + dOut(b) : '') + ', ' + (b || a).slice(0, 4) + (from ? ', ' + (to ? tOut(from) + ' to ' + tOut(to) : 'from ' + tOut(from)) : '');
+const moneyOut = c => '$' + (c / 100).toLocaleString('en-CA', c % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
+const nthOut = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const tzOf = z => { try { new Intl.DateTimeFormat('en-US', { timeZone: String(z) }); return typeof z === 'string' && z ? z.slice(0, 60) : 'America/Winnipeg'; } catch (e) { return 'America/Winnipeg'; } };
+/* strangers fill in the sign-up form, so a name goes in an email only if it reads like one: no web addresses, no messages */
+const nameOut = (n, other) => (/^[\p{L}\p{M}][\p{L}\p{M}' -]{0,29}$/u.test(n) ? n : other);
+/* writes one email from what is true right now. Nothing about health is read here. Null: there is no point sending it any more */
+async function compose(env, q, m, t) {
+  const o = await env.DB.prepare('SELECT o.id, o.name, o.color, o.logov, o.reply, o.payto, u.email AS own FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(q.org).first(); if (!o) return null;
+  const site = env.SITE_URL, d = JSON.parse(m.d), club = { name: o.name, color: o.color, logo: o.logov ? site + '/logo/' + o.id + '?v=' + o.logov : null }, from = o.name.replace(/[<>"@,;:\\]/g, ' ').trim() + ' via CampTally', reply = o.reply || o.own;
+  const out = (subject, parts, foot, inbox, cl) => Object.assign({ subject: line(subject, 150), from, reply }, letter(cl || club, parts, foot, inbox)), own = { name: 'CampTally', color: '#1f3264' };
+  if (m.kind === 'invite') { const h = await q.first('SELECT m.perms FROM members m JOIN users u ON u.id = m.uid WHERE m.org = ?1 AND u.email = ?2', m.addr); if (!h) return null;
+    return out('You can help run camp for ' + o.name, [{ h: 'You\'re a helper for ' + o.name }, { p: 'They added you in CampTally, the app they use for camp sign-up and camp day.' }, { p: 'Open it on your phone and sign in with this email address. A 6-digit code comes by email, so there is no password.' }, { btn: ['Open CampTally', site] }], 'If you don\'t know ' + o.name + ', ignore this email. Nothing happens unless you sign in.'); }
+  const c = m.camp ? await getCamp(q, m.camp) : null; if (!c) return null; const camp = c.out;
+  if (m.kind === 'warn') { const n = await q.first('SELECT COUNT(*) AS n FROM signups WHERE org = ?1 AND camp = ?2', m.camp); if (!n.n) return null;
+    return Object.assign(out(camp.name + ': families\' details are deleted on ' + dOut(camp.wipe), [{ h: 'Save what you need by ' + dOut(camp.wipe) }, { p: 'On ' + dOut(camp.wipe) + ', ' + camp.wipe.slice(0, 4) + ', CampTally deletes the families\' details for ' + camp.name + ': kids, contacts, signed waivers, payments and check-ins.' }, { p: 'If you need any of it, open the camp and save the Excel file and the signed waivers first. The camp\'s own setup stays, so you can still copy it.' }, { btn: ['Open the camp', site + '/?camp=' + m.camp] }], 'You can choose another date on the camp\'s page, under Clean-up.', '', own), { from: 'CampTally', reply: undefined }); }
+  if (m.kind === 'msg') {
+    const g = await q.first('SELECT * FROM msgs WHERE org = ?1 AND id = ?2', d.msg); if (!g) return null; const parts = [{ h: g.subject }, { p: g.body }];
+    if (g.aud === 'owe') { const s = await q.all("SELECT id FROM signups WHERE org = ?1 AND camp = ?2 AND lower(d ->> '$.parent.email') = ?3 ORDER BY created", m.camp, m.addr); let left = 0, one = null; for (const y of s) { const f = await family(q, y.id); if (f.owed > f.paid) { left += f.owed - f.paid; one = one || y.id; } } if (!one) return null; parts.push({ b: 'Left to pay', t: payWords(camp, o, left) }, { btn: ['See your sign-up', await freshLink(q, one, t, site)] }); }
+    return out(g.subject, parts, 'From ' + o.name + ', about ' + camp.name + '. Reply to this email to reach them.', g.body);
+  }
+  /* the rest are about one family */
+  const s = await q.first('SELECT d FROM signups WHERE org = ?1 AND id = ?2', m.signup), kids = await q.all('SELECT id, first, grp, status, price, off, offer, seq FROM kids WHERE org = ?1 AND signup = ?2 ORDER BY seq', m.signup); if (!s || !kids.length) return null;
+  const grp = id => camp.groups.find(g => g.id === id) || { name: '' }, foot = 'You get this because this address was used to sign up for ' + camp.name + '. Reply to this email to reach ' + o.name + '.';
+  const link = () => freshLink(q, m.signup, t, site);
+  if (m.kind === 'offer') {
+    const k = kids.find(y => y.id === d.kid); if (!k || k.status !== 'offer' || k.offer <= t) return null; const g = grp(k.grp), by = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tzOf(d.tz), timeZoneName: 'short' }).format(k.offer);
+    return out('A spot opened at ' + camp.name, [{ h: 'A spot opened for ' + nameOut(k.first, 'your child') }, { p: 'It is in ' + g.name + ' at ' + camp.name + ', ' + whenOut(g.start || camp.start, g.end || camp.end, g.from || camp.from, g.to || camp.to) + '.' + (k.price - k.off ? ' The price is ' + moneyOut(k.price - k.off) + '.' : '') }, { p: 'Please say yes or no by ' + by + '. After that the spot can go to the next child in line.' }, { btn: ['Answer', await link()] }], foot);
+  }
+  const live = kids.filter(k => k.status !== 'out'); if (!live.length) return null; const inn = live.filter(k => k.status === 'in'), rows = [];
+  for (const k of live) { const g = grp(k.grp), ownDays = g.start && (g.start !== camp.start || g.end !== camp.end) || g.from; rows.push(nameOut(k.first, 'Your child') + ': ' + g.name + (k.status === 'in' ? '' : k.status === 'offer' ? ' (a spot is on offer, open your page to answer)' : ' (waitlist, ' + nthOut((await q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1) + ' in line)') + (ownDays ? '\n' + whenOut(g.start || camp.start, g.end || camp.end, g.from || camp.from, g.to || camp.to) : '')); }
+  const f = await family(q, m.signup), left = f.owed - f.paid, parts = [], title = m.kind === 'update' ? 'Your sign-up changed' : m.kind === 'link' ? 'Your sign-up' : !inn.length ? 'You\'re on the waitlist' : inn.length < live.length ? 'Your sign-up is in' : 'You\'re signed up';
+  parts.push({ h: title }, { p: m.kind === 'update' ? 'Here is how it is now.' : inn.length ? 'Thanks for signing up for ' + camp.name + '. Here is what you need to know.' : 'Thanks for signing up for ' + camp.name + '. We\'ll email you if a spot opens. You don\'t need to pay anything now.' }, { b: live.length > 1 ? 'Your kids' : 'Who', t: rows.join('\n') }, { b: 'When', t: whenOut(camp.start, camp.end, camp.from, camp.to) });
+  if (camp.place || camp.address) parts.push({ b: 'Where', t: [camp.place, camp.address].filter(Boolean).join('\n'), link: camp.address ? ['See it on a map', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([camp.place, camp.address].filter(Boolean).join(', '))] : null });
+  if (camp.bring && inn.length) parts.push({ b: 'What to bring', t: camp.bring });
+  if (f.owed) parts.push({ b: 'Paying', t: left > 0 ? payWords(camp, o, left) : 'All paid. Thank you.' });
+  if (camp.contact) parts.push({ b: 'Questions', t: camp.contact });
+  parts.push({ btn: ['See your sign-up', await link()] }, { p: 'That page always shows how things stand. The link is private to your family, so please don\'t forward this email.' });
+  return out(title + ': ' + camp.name, parts, foot);
+}
+const payWords = (camp, o, left) => { const how = [camp.etransfer && o.payto && 'Send an e-transfer to ' + o.payto, camp.cash && (camp.etransfer && o.payto ? 'pay cash' : 'Pay cash')].filter(Boolean).join(', or ') + ''; return moneyOut(left) + (camp.payBy ? ', by ' + dOut(camp.payBy) : '') + '.' + (how ? ' ' + how + '.' : '') + (camp.payNote ? '\n' + camp.payNote : ''); };
+
+/* ---------- a message to a group. Each address gets one copy, however many kids they have ---------- */
+async function audience(x, aud) {
+  const id = x.camp.row.id, k = await x.q.all("SELECT k.signup, k.grp, k.status, k.price, k.off, lower(s.d ->> '$.parent.email') AS e FROM kids k JOIN signups s ON s.id = k.signup WHERE k.org = ?1 AND s.org = ?1 AND k.camp = ?2 ORDER BY k.seq", id);
+  if (!['all', 'owe', 'wait'].includes(aud) && !x.camp.groups.some(g => g.id === aud)) return null;
+  const f = aud === 'owe' ? await families(x.q, k, id) : null, hit = k.filter(r => (aud === 'wait' ? r.status === 'wait' || r.status === 'offer' : r.status === 'in' && (aud === 'all' || (f ? f[r.signup].owed > f[r.signup].paid : r.grp === aud))));
+  const by = new Map(); hit.forEach(r => { if (!by.has(r.e)) by.set(r.e, r.signup); }); return { list: [...by], kids: hit.length };
+}
+function messageFields(b) { const f = {}, v = { subject: line(b.subject, 100), body: para(b.body, 5000) }; if (!v.subject) f.subject = 'Give it a subject'; if (!v.body) f.body = 'Type your message'; return { v, f }; }
+async function checkMessage(x) {
+  const { v, f } = messageFields(x.b); if (Object.keys(f).length) return bad('check', 400, { fields: f }); const a = await audience(x, x.b.to); if (!a) return bad('bad_request');
+  return json(Object.assign({ n: a.list.length, kids: a.kids, from: x.club.name, reply: x.club.reply || (await ownerMail(x)), on: mailOn(x.env) }, v));
+}
+const ownerMail = async x => (await x.env.DB.prepare('SELECT u.email FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(x.club.id).first()).email;
+async function sendMessage(x) {
+  const { v, f } = messageFields(x.b), id = x.camp.row.id; if (Object.keys(f).length) return bad('check', 400, { fields: f }); if (!/^[a-f0-9]{32}$/.test(x.b.once || '')) return bad('bad_request'); if (!mailOn(x.env)) return bad('email_not_set_up', 503);
+  const mid = 'm' + (await sha('msg:' + x.q.org + ':' + id + ':' + x.b.once)).slice(0, 16), had = await x.q.first('SELECT n FROM msgs WHERE org = ?1 AND id = ?2', mid); if (had) return json({ ok: true, n: had.n });
+  const a = await audience(x, x.b.to); if (!a) return bad('bad_request'); if (!a.list.length) return bad('nobody', 409);
+  if (a.list.length !== x.b.n) return bad('count_changed', 409, { n: a.list.length });   // the number on the button must be the number sent
+  if (!(await allow(x.env, 'gm:' + id, CAMP_MESSAGES, DAY))) return bad('slow_down', 429);
+  const rows = []; for (const [e, s] of a.list) rows.push([await mailId(x.q.org, 'msg:' + mid + ':' + e), s, e]);
+  await x.q.batch([x.q.st('INSERT INTO msgs (id, org, camp, aud, subject, body, n, uid, at) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(id) DO NOTHING', mid, id, x.b.to, v.subject, v.body, rows.length, x.u.id, x.t),
+    x.q.st("INSERT INTO mailq (id, org, camp, signup, kind, addr, d, status, due, at) SELECT value->>0, ?1, ?2, value->>1, 'msg', value->>2, ?4, 'wait', ?5, ?5 FROM json_each(?3) WHERE true ON CONFLICT(id) DO NOTHING", id, JSON.stringify(rows), JSON.stringify({ msg: mid }), x.t)]);
+  x.ctx.waitUntil(sendMails(x.env, MAIL_LOT)); return json({ ok: true, n: rows.length });
+}
+async function mailLog(x) {
+  const id = x.camp.row.id, m = await x.q.all('SELECT id, aud, subject, body, n, at FROM msgs WHERE org = ?1 AND camp = ?2 ORDER BY at DESC LIMIT 50', id), c = await x.q.all("SELECT d ->> '$.msg' AS m, status, why, COUNT(*) AS n FROM mailq WHERE org = ?1 AND camp = ?2 AND kind = 'msg' GROUP BY 1, 2, 3", id), h = await x.env.DB.prepare("SELECT v FROM appmeta WHERE k = 'mailhold'").first();
+  const num = (i, f) => c.filter(r => r.m === i && f(r)).reduce((t, r) => t + r.n, 0);
+  return json({ on: mailOn(x.env), hold: h && Number(h.v) > x.t ? Number(h.v) : null, msgs: m.map(r => Object.assign(r, { sent: num(r.id, y => y.status === 'sent'), wait: num(r.id, y => y.status === 'wait' || y.status === 'send'), no: num(r.id, y => y.status === 'no' && y.why !== 'old') })),
+    bad: await x.q.all("SELECT q.addr, q.kind, q.why, q.at, s.d ->> '$.parent.name' AS name FROM mailq q LEFT JOIN signups s ON s.id = q.signup WHERE q.org = ?1 AND q.camp = ?2 AND q.status = 'no' AND q.why != 'old' ORDER BY q.at DESC LIMIT 60", id) });
+}
+
+/* ---------- helpers ---------- */
+const permsIn = b => JSON.stringify({ checkin: b.checkin === true, pay: b.pay === true, health: b.health === true });
+const team = async x => (await x.q.all("SELECT m.uid, m.role, m.perms, m.added, u.email, u.name, (SELECT MAX(last) FROM sessions WHERE uid = m.uid) AS seen FROM members m JOIN users u ON u.id = m.uid WHERE m.org = ?1 ORDER BY m.role = 'owner' DESC, m.added")).map(r => ({ id: r.uid, role: r.role, email: r.email, name: r.name, perms: permsOf(r), seen: !!r.seen }));
+async function listTeam(x) { return json({ team: await team(x) }); }
+async function invite(x, uid, addr) { if (!(await allow(x.env, 'iv:' + x.club.id, 30, DAY))) return 'no'; const id = await mailId(x.q.org, 'invite:' + uid + ':' + x.t); await mailSt(x.env, x.q, id, { kind: 'invite', addr, t: x.t }).run(); return sendOne(x.env, x.q, id); }
+async function addHelper(x) {
+  const email = String(x.b.email || '').trim().toLowerCase(), now = await team(x); if (!EMAIL_RE.test(email)) return bad('check', 400, { fields: { email: 'Check this email address' } });
+  if (now.some(m => m.email === email)) return bad('check', 400, { fields: { email: 'They are already on the list' } }); if (now.length > MAX_HELPERS) return bad('too_many');
+  await x.env.DB.prepare("INSERT OR IGNORE INTO users (id, email, name, created) VALUES (?1, ?2, '', ?3)").bind(newId('u'), email, x.t).run(); const u = await x.env.DB.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first();
+  await x.q.run("INSERT INTO members (org, uid, role, perms, added) VALUES (?1, ?2, 'helper', ?3, ?4) ON CONFLICT(org, uid) DO NOTHING", u.id, permsIn(isObj(x.b.perms) ? x.b.perms : {}), x.t);
+  return json({ ok: true, mail: await invite(x, u.id, email), team: await team(x) });
+}
+async function saveHelper(x) { if (x.member.role === 'owner') return bad('not_allowed', 403); await x.q.run('UPDATE members SET perms = ?3 WHERE org = ?1 AND uid = ?2', x.member.uid, permsIn(isObj(x.b.perms) ? x.b.perms : {})); return listTeam(x); }
+async function inviteAgain(x) { if (x.member.role === 'owner') return bad('not_allowed', 403); return json({ ok: true, mail: await invite(x, x.member.uid, x.member.email) }); }
+async function dropHelper(x) { if (x.member.role === 'owner') return bad('not_allowed', 403); await x.q.run("DELETE FROM members WHERE org = ?1 AND uid = ?2 AND role != 'owner'", x.member.uid); return listTeam(x); }
+
+/* ---------- camp day ---------- */
+const runs = (g, c, day) => day >= (g.start || c.start) && day <= (g.end || c.end);
+/* who is in camp and who to call. Of the health notes, only that there are some */
+async function rosterOf(x, day) {
+  const c = x.camp.out, g = c.groups.filter(y => !day || runs(y, c, day)), on = new Set(g.map(y => y.id));
+  const k = await x.q.all("SELECT k.id, k.grp, k.first, k.last, k.dob, k.hn IS NOT NULL AS h, s.d FROM kids k JOIN signups s ON s.id = k.signup WHERE k.org = ?1 AND s.org = ?1 AND k.camp = ?2 AND k.status = 'in' ORDER BY k.first COLLATE NOCASE, k.last COLLATE NOCASE, k.id", x.camp.row.id);
+  return { camp: { id: c.id, name: c.name, start: c.start, end: c.end, from: c.from, to: c.to, place: c.place }, groups: g.map(y => ({ id: y.id, name: y.name, start: y.start, end: y.end, from: y.from, to: y.to })),
+    kids: k.filter(r => on.has(r.grp)).map(r => { const d = JSON.parse(r.d); return { id: r.id, group: r.grp, first: r.first, last: r.last, dob: r.dob, health: !!r.h, parent: { name: d.parent.name, phone: d.parent.phone }, ec: d.ec && d.ec.name ? d.ec : null, pickup: d.pickup || '' }; }) };
+}
+const campDay = (x, day) => isDay(day) && x.camp.out.groups.some(g => runs(g, x.camp.out, day));
+const marks = async (x, day) => (await x.q.all('SELECT a.kid, a.i, a.ia, a.o, a.oa, a.who, u.name AS iu, v.name AS ou FROM att a LEFT JOIN users u ON u.id = a.iu LEFT JOIN users v ON v.id = a.ou WHERE a.org = ?1 AND a.camp = ?2 AND a.day = ?3', x.camp.row.id, day)).map(r => ({ k: r.kid, i: r.i, ia: r.ia, iu: r.iu || '', o: r.o, oa: r.oa, ou: r.ou || '', who: r.who }));
+/* changes when a child joins, leaves or changes group, so phones know to read the list again */
+const listMark = async x => { const n = await x.q.first("SELECT COUNT(*) AS n, COALESCE(SUM((seq % 100003) * (unicode(substr(grp, 2, 1)) + 7 * unicode(substr(grp, 3, 1)) + 49 * unicode(substr(grp, 4, 1)))), 0) AS s FROM kids WHERE org = ?1 AND camp = ?2 AND status = 'in'", x.camp.row.id); return n.n + '.' + n.s; };
+async function dayList(x) {
+  const day = x.url.searchParams.get('day') || '', near = [addDays(dayOf(x.t), -1), addDays(dayOf(x.t), 1)]; if (!campDay(x, day)) return bad('not_a_camp_day');
+  if (day < near[0] || day > near[1]) return bad('not_today');   // the list is for camp day itself, give or take a time zone and the evening before
+  const r = await rosterOf(x, day);
+  /* the notes come along only for people allowed to see them, and each child's is written down once for each person and day */
+  if (x.club.perms.health && (await healthKey(x.env))) {
+    const ids = r.kids.filter(k => k.health).map(k => k.id); if (ids.length) {
+      const log = []; for (const k of ids) log.push(['h' + (await sha('day:' + x.u.id + ':' + k + ':' + day)).slice(0, 16), k]);
+      await x.q.run('INSERT INTO healthlog (id, org, kid, uid, at) SELECT value->>0, ?1, value->>1, ?3, ?4 FROM json_each(?2) WHERE true ON CONFLICT(id) DO NOTHING', JSON.stringify(log), x.u.id, x.t);
+      const hn = await x.q.all("SELECT id, hn FROM kids WHERE org = ?1 AND camp = ?2 AND status = 'in' AND hn IS NOT NULL", x.camp.row.id), by = new Map(r.kids.map(k => [k.id, k]));
+      for (const h of hn) if (by.has(h.id)) try { const n = await unseal(x.env, x.club.id, h.id, h.hn); by.get(h.id).notes = { a: n.a || '', h: n.h || '' }; } catch (e) { by.get(h.id).notes = { bad: true }; }
+    }
+  }
+  return json(Object.assign(r, { day, marks: await marks(x, day), list: await listMark(x), now: x.t }));
+}
+/* changes from a phone, old or new, in any order and more than once: for each child the newest tap wins, in and out apart. A phone's
+   clock can be wrong, so its times are moved by the difference between its "now" and ours (less than 30 seconds is only the signal) */
+async function dayMarks(x) {
+  const b = x.b, ops = Array.isArray(b.ops) ? b.ops.slice(0, 1000) : [], gap = Number.isFinite(b.now) ? x.t - b.now : 0, off = Math.abs(gap) > 30000 ? gap : 0, st = [], today = dayOf(x.t), last = addDays(today, 1), oldest = addDays(today, -LATE_DAYS); if (!campDay(x, b.day)) return bad('not_a_camp_day');
+  const fix = v => Math.min(x.t, Math.max(1, Math.round(v + off)));
+  for (const o of ops) {
+    if (!isObj(o) || !/^k[a-f0-9]{16}$/.test(o.k) || (o.f !== 'i' && o.f !== 'o') || !Number.isFinite(o.at) || !Number.isFinite(o.v) || !campDay(x, o.day) || o.day > last || o.day < oldest) continue;
+    const v = o.v > 0 ? fix(o.v) : 0, f = o.f, w = f === 'o';
+    st.push(x.q.st('INSERT INTO att (org, camp, kid, day, ' + f + ', ' + f + 'a, ' + f + 'u' + (w ? ', who' : '') + ') SELECT ?1, camp, id, ?4, ?5, ?6, ?7' + (w ? ', ?8' : '') + ' FROM kids WHERE org = ?1 AND camp = ?2 AND id = ?3 ON CONFLICT(kid, day) DO UPDATE SET ' + f + ' = excluded.' + f + ', ' + f + 'a = excluded.' + f + 'a, ' + f + 'u = excluded.' + f + 'u' + (w ? ', who = excluded.who' : '') + ' WHERE excluded.' + f + 'a > att.' + f + 'a', x.camp.row.id, o.k, o.day, v, fix(o.at), x.u.id, ...(w ? [v ? line(o.who, 80) : ''] : [])));
+  }
+  for (let i = 0; i < st.length; i += 50) await x.q.batch(st.slice(i, i + 50));
+  return json({ ok: true, day: b.day, marks: await marks(x, b.day), list: await listMark(x), now: x.t });
 }
 
 /* ---------- everything the Excel file needs. Nothing about health, not even that there is a note ---------- */
@@ -440,7 +674,12 @@ async function exportCamp(x) {
   return json({ camp: { name: c.name, start: c.start, end: c.end, qs: c.qs.map(q => ({ id: q.id, label: q.label })), groups: c.groups.map(g => ({ id: g.id, name: g.name })) },
     kids: k.map(r => ({ id: r.id, signup: r.signup, group: r.grp, first: r.first, last: r.last, dob: r.dob, status: r.status, price: r.price - r.off, answers: JSON.parse(r.answers), at: Math.floor(r.seq / 10) })),
     families: s.map(r => { const d = JSON.parse(r.d), g = r.signed ? JSON.parse(r.signed) : null; return Object.assign({ id: r.id, parent: d.parent, ec: d.ec || null, pickup: d.pickup || '', at: r.created, signed: g ? { name: g.name, rel: g.rel, at: g.at } : null }, f[r.id] || { owed: 0, paid: 0 }); }),
-    pays: p.map(r => Object.assign({ signup: r.signup }, payOut(r))) });
+    pays: p.map(r => Object.assign({ signup: r.signup }, payOut(r))), days: (await x.q.all('SELECT kid, day, i, o, who FROM att WHERE org = ?1 AND camp = ?2 AND (i > 0 OR o > 0) ORDER BY day', id)) });
+}
+/* the signed waivers, 40 families at a time: each version's words once, then who signed which */
+async function signedWaivers(x) {
+  const after = Number(x.url.searchParams.get('after')) || 0, id = x.camp.row.id, r = await x.q.all('SELECT rowid AS n, waiver, signed FROM signups WHERE org = ?1 AND camp = ?2 AND signed IS NOT NULL AND rowid > ?3 ORDER BY rowid LIMIT 40', id, after);
+  return json(Object.assign({ camp: { name: x.camp.out.name, start: x.camp.out.start, end: x.camp.out.end }, rows: r.map(s => Object.assign({ waiver: s.waiver }, JSON.parse(s.signed))), next: r.length === 40 ? r[39].n : null }, after ? {} : { texts: await x.q.all('SELECT id, body AS text, at FROM waivers WHERE org = ?1 AND camp = ?2 ORDER BY at', id) }));
 }
 
 /* ---------- people (health notes are only ever a yes or no here) ---------- */
@@ -459,7 +698,8 @@ async function onePerson(x) {
   const k = x.kid, s = await x.q.first('SELECT * FROM signups WHERE org = ?1 AND id = ?2', k.signup), sib = await x.q.all('SELECT ' + KID + ' FROM kids WHERE org = ?1 AND signup = ?2 ORDER BY seq', k.signup), w = s.waiver ? await x.q.first('SELECT body FROM waivers WHERE org = ?1 AND id = ?2', s.waiver) : null, d = JSON.parse(s.d);
   const c = await getCamp(x.q, k.camp), pos = k.status === 'wait' ? (await x.q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1 : null;
   const money = x.club.perms.pay ? { owed: owedOf(sib), pays: (await x.q.all('SELECT * FROM pays WHERE org = ?1 AND signup = ?2 ORDER BY day, at', k.signup)).map(payOut) } : {};
-  return json(Object.assign({ person: Object.assign(kidOut(Object.assign({ hashn: k.hn != null }, k), x.club), { pos, answers: JSON.parse(k.answers) }), parent: d.parent, ec: d.ec, pickup: d.pickup, qs: c.out.qs, family: sib.filter(r => r.id !== k.id).map(r => kidOut(r, x.club)), signed: s.signed ? Object.assign(JSON.parse(s.signed), { text: w ? w.body : '' }) : null }, money));
+  const em = await x.q.first('SELECT kind, status, why, at FROM mailq WHERE org = ?1 AND signup = ?2 ORDER BY at DESC, rowid DESC LIMIT 1', k.signup);
+  return json(Object.assign({ mail: em, person: Object.assign(kidOut(Object.assign({ hashn: k.hn != null }, k), x.club), { pos, answers: JSON.parse(k.answers) }), parent: d.parent, ec: d.ec, pickup: d.pickup, qs: c.out.qs, family: sib.filter(r => r.id !== k.id).map(r => kidOut(r, x.club)), signed: s.signed ? Object.assign(JSON.parse(s.signed), { text: w ? w.body : '' }) : null }, money));
 }
 async function openHealth(x) {
   if (!x.kid.hn) return json({ allergies: '', health: '' });
@@ -524,18 +764,19 @@ async function campBySlug(env, slug) {
   const q = scoped(env, r.org), camp = await getCamp(q, r.id), o = await env.DB.prepare('SELECT id, name, color, logov, payto FROM orgs WHERE id = ?1').bind(r.org).first(); return camp && o ? { q, camp, o } : null;
 }
 const isOver = (env, c) => addDays(c.fin, 1) < new Date(nowMs(env)).toISOString().slice(0, 10);   // a day of slack for time zones
-async function publicApi(request, env, path) {
+async function publicApi(request, env, path, ctx) {
   let m = /^c\/([a-z0-9-]{3,60})(\/signup)?$/.exec(path);
   if (m) {
     const c = await campBySlug(env, m[1]); if (!c) return gone();
     if (!m[2]) return request.method === 'GET' ? json(Object.assign(publicCamp(c.camp.out, c.o), { over: isOver(env, c.camp.row) })) : gone();
-    return request.method === 'POST' ? signUp(request, env, c) : gone();
+    return request.method === 'POST' ? signUp(request, env, c, ctx) : gone();
   }
   m = /^p\/([a-f0-9]{40})$/.exec(path); if (m && request.method === 'GET') return parentStatus(request, env, m[1]);
+  m = /^p\/([a-f0-9]{40})\/waiver$/.exec(path); if (m && request.method === 'GET') return parentWaiver(request, env, m[1]);
   m = /^p\/([a-f0-9]{40})\/offer$/.exec(path); if (m && request.method === 'POST') return answerOffer(request, env, m[1]);
   return gone();
 }
-async function signUp(request, env, { q, camp, o }) {
+async function signUp(request, env, { q, camp, o }, ctx) {
   const { b, err } = await body(request, MAX_FORM); if (err) return err;
   const c = camp.out, t = nowMs(env); if (!/^[a-f0-9]{32}$/.test(b.once || '')) return bad('bad_request');
   /* the private link comes from the form's one-time id, so sending the same form again always leads to the same sign-up */
@@ -569,6 +810,8 @@ async function signUp(request, env, { q, camp, o }) {
   /* going past the limit breaks the group's CHECK, and then the database undoes the whole sign-up. With a waitlist the group counts as full */
   for (const g in take) st.push(q.st('UPDATE cgroups SET taken = CASE WHEN waiting > 0 THEN cap + 1 ELSE taken + ?3 END WHERE org = ?1 AND id = ?2', g, take[g]));
   for (const g in wait) st.push(q.st('UPDATE cgroups SET waiting = waiting + ?3 WHERE org = ?1 AND id = ?2', g, wait[g]));
+  /* the confirmation joins the queue with the sign-up itself, so neither can exist without the other */
+  if ((await allow(env, 'ma:' + d.parent.email, SAME_ADDRESS, DAY)) && (await allow(env, 'mc:' + camp.row.id, CAMP_MAILS, DAY))) st.push(mailSt(env, q, await mailId(q.org, 'confirm:' + id), { camp: camp.row.id, signup: id, kind: 'confirm', addr: d.parent.email, t }));
   try { await q.batch(st); } catch (e) {
     if (await had()) return json({ ok: true, already: true, token });   // two taps at the same moment: the other one got in first
     const now = await getCamp(q, camp.row.id); if (!now) return gone();
@@ -576,6 +819,7 @@ async function signUp(request, env, { q, camp, o }) {
     if (full.length) return bad('full', 409, { groups: full, left: Object.fromEntries(now.out.groups.map(g => [g.id, g.left])) });
     return bad('try_again', 503);
   }
+  ctx.waitUntil(sendMails(env, 5));
   return json({ ok: true, token });
 }
 const byLink = async (env, token) => sys(env, 'find sign up by link', 'SELECT id, org, camp FROM signups WHERE th = ?1 UNION SELECT s.id, s.org, s.camp FROM links l JOIN signups s ON s.id = l.signup WHERE l.id = ?1', await sha('plink:' + token)).first();
@@ -593,7 +837,14 @@ async function parentStatus(request, env, token) {
   const q = scoped(env, r.org), camp = await getCamp(q, r.camp), o = await env.DB.prepare('SELECT id, name, color, logov, payto FROM orgs WHERE id = ?1').bind(r.org).first(), s = await q.first('SELECT * FROM signups WHERE org = ?1 AND id = ?2', r.id), kids = await q.all('SELECT * FROM kids WHERE org = ?1 AND signup = ?2 ORDER BY seq', r.id);
   const c = camp.out, out = []; for (const k of kids) { if (k.status === 'offer' && k.offer <= nowMs(env)) k.status = 'wait'; out.push({ first: k.first, last: k.last, group: k.grp, status: k.status, price: k.price - k.off, id: k.status === 'offer' ? k.id : undefined, until: k.status === 'offer' ? k.offer : undefined, pos: k.status === 'wait' ? (await q.first("SELECT COUNT(*) AS n FROM kids WHERE org = ?1 AND grp = ?2 AND status = 'wait' AND seq < ?3", k.grp, k.seq)).n + 1 : null }); }
   const p = publicCamp(c, o); p.camp.waiver = null; const g = s.signed ? JSON.parse(s.signed) : null;
-  return json(Object.assign(p, { kids: out, owed: owedOf(kids), paid: (await family(q, r.id)).paid, pay: { to: c.etransfer ? o.payto : '', cash: c.cash, by: c.payBy, note: c.payNote }, email: JSON.parse(s.d).parent.email, signed: g ? { name: g.name, at: g.at } : null }));
+  return json(Object.assign(p, { kids: out, owed: owedOf(kids), paid: (await family(q, r.id)).paid, pay: { to: c.etransfer ? o.payto : '', cash: c.cash, by: c.payBy, note: c.payNote }, email: JSON.parse(s.d).parent.email, mail: ((await q.first('SELECT status FROM mailq WHERE org = ?1 AND id = ?2', await mailId(r.org, 'confirm:' + r.id))) || { status: 'no' }).status, signed: g ? { name: g.name, at: g.at } : null }));
+}
+
+/* the exact words this family signed, for saving as a PDF */
+async function parentWaiver(request, env, token) {
+  if (!(await allow(env, 'ps:' + ip(request), 300, 600000))) return bad('slow_down', 429);
+  const r = await byLink(env, token); if (!r) return gone(); const q = scoped(env, r.org), s = await q.first('SELECT waiver, signed FROM signups WHERE org = ?1 AND id = ?2', r.id); if (!s.signed) return gone();
+  const w = s.waiver ? await q.first('SELECT body FROM waivers WHERE org = ?1 AND id = ?2', s.waiver) : null; return json({ signed: JSON.parse(s.signed), text: w ? w.body : '' });
 }
 
 /* ---------- the app files from D1 ---------- */
@@ -637,20 +888,30 @@ async function cleanUp(env) {
   await env.DB.batch([sys(env, 'clean up', 'UPDATE kids SET hn = NULL WHERE hn IS NOT NULL AND camp IN (SELECT id FROM camps WHERE fin < ?1)', cut),
     env.DB.prepare('DELETE FROM logins WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM rl WHERE w < ?1').bind(t - DAY), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(t - SESSION_DAYS * DAY)]);
   const o = await sys(env, 'offers that ran out', "SELECT DISTINCT org FROM kids WHERE status = 'offer' AND offer <= ?1", t).all(); for (const r of o.results || []) await lapse(scoped(env, r.org), t);
+  /* an email whose sending was cut off: nobody knows if it went, so it is never sent again by itself. Finished ones are kept 60 days */
+  await env.DB.batch([sys(env, 'clean up', "UPDATE mailq SET status = 'no', why = 'unsure' WHERE status = 'send' AND due < ?1", t - 900000), sys(env, 'clean up', "DELETE FROM mailq WHERE status IN ('sent', 'no') AND at < ?1", t - 60 * DAY)]);
+  /* families' details whose time has come: first a warning, then two weeks later they go. The camp's own setup stays, to copy next year */
+  const today = dayOf(t), c = await sys(env, 'camps to clean up', 'SELECT id, org, wipe, warned FROM camps WHERE wiped IS NULL AND wipe <= ?1 AND EXISTS (SELECT 1 FROM signups WHERE camp = camps.id) LIMIT 40', addDays(today, WARN_DAYS)).all();
+  for (const r of c.results || []) {
+    const q = scoped(env, r.org);
+    if (!r.warned) { const u = await env.DB.prepare('SELECT u.email FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(r.org).first(); await q.batch([mailSt(env, q, await mailId(r.org, 'warn:' + r.id + ':' + r.wipe), { camp: r.id, kind: 'warn', addr: u.email, t }), q.st('UPDATE camps SET warned = ?3 WHERE org = ?1 AND id = ?2 AND warned IS NULL', r.id, t)]); }
+    else if (r.wipe <= today && t - r.warned >= (WARN_DAYS - 1) * DAY) await q.batch([q.st('DELETE FROM healthlog WHERE org = ?1 AND kid IN (SELECT id FROM kids WHERE org = ?1 AND camp = ?2)', r.id), q.st('DELETE FROM mailq WHERE org = ?1 AND camp = ?2', r.id), q.st('DELETE FROM msgs WHERE org = ?1 AND camp = ?2', r.id), q.st('DELETE FROM signups WHERE org = ?1 AND camp = ?2', r.id),   // kids, payments, links and check-ins go with it
+      q.st('UPDATE cgroups SET taken = 0, waiting = 0 WHERE org = ?1 AND camp = ?2', r.id), q.st("UPDATE camps SET wiped = ?3, status = 'closed' WHERE org = ?1 AND id = ?2", r.id, today)]);
+  }
 }
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url), p = url.pathname;
   await ready(env);
   if (p.startsWith('/api/auth/')) return auth(request, env, p.slice(10));
   if (p === '/api/me' || p === '/api/me/profile' || p === '/api/orgs') return account(request, env, p);
-  if (p.startsWith('/api/o/')) return organizer(request, env, p.slice(7), url);
-  if (p.startsWith('/api/c/') || p.startsWith('/api/p/')) return publicApi(request, env, p.slice(5));
+  if (p.startsWith('/api/o/')) return organizer(request, env, p.slice(7), url, ctx);
+  if (p.startsWith('/api/c/') || p.startsWith('/api/p/')) return publicApi(request, env, p.slice(5), ctx);
   if (p === '/admin') return request.method === 'POST' ? adminInstall(request, env) : res(ADMIN_PAGE, 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   let m = /^\/logo\/(o[a-f0-9]{16})$/.exec(p);
   if (m) { const r = await env.DB.prepare('SELECT logo FROM orgs WHERE id = ?1').bind(m[1]).first(); if (!r || !r.logo) return new Response('Not found', { status: 404 }); const [t, d] = r.logo.split(','); return res(b64bytes(d), 'image/' + t, { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'" }); }
   const app = await loadApp(env.DB);
-  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: !!(env.EMAIL && env.MAIL_FROM), healthNotes: !!(await healthKey(env)), updater: g ? JSON.parse(g.v) : null }); }
+  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), updater: g ? JSON.parse(g.v) : null }); }
   if (p.startsWith('/api/')) return gone();
   if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px"><h2>CampTally</h2><p>Almost ready. The first version is being installed. Try again in a minute.</p>', 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   if (p === '/' || p === '/index.html') {
@@ -671,9 +932,9 @@ async function route(request, env) {
   return new Response('Not found', { status: 404 });
 }
 export default {
-  async fetch(request, env) {
-    try { return await route(request, env); }
+  async fetch(request, env, ctx) {
+    try { return await route(request, env, ctx); }
     catch (e) { console.error('error', new URL(request.url).pathname.replace(/[a-f0-9]{16,}/g, 'id'), String(e && e.message || e).slice(0, 200)); return bad('server', 500); }   // never the form, the link or a name
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(ready(env).then(() => cleanUp(env))); }
+  async scheduled(event, env, ctx) { ctx.waitUntil(ready(env).then(() => cleanUp(env)).then(() => sendMails(env, MAIL_LOT_CRON))); }
 };
