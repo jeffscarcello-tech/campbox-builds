@@ -7,9 +7,9 @@ Last updated: 2026-12-24
 |---|---|---|---|
 | `camptallytest.shotpulse.app` | t5 | ct-20261224a (0.4.0) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t1 | - | open the address |
-| Live | not created, needs a yes in stage 4 | - | - |
+| `camptally.shotpulse.app` (live) | not created yet. The owner said yes on 2026-12-24 | - | - |
 
-Next: a new date letter, 0.4.1. Worker code t6, updater t2.
+Next: a new date letter, 0.4.1. Worker code t6. Updater t2 is written and tested but not uploaded.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -43,7 +43,8 @@ Next: a new date letter, 0.4.1. Worker code t6, updater t2.
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
 - To decide before the live site: a bot check (Cloudflare Turnstile) on the parent form. For now there are limits and **Delete sign-ups**.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
-- Inviting coaches needs its own yes, and so does the live site.
+- **The live site has a yes (2026-12-24) but nothing is created yet.** Auto mode blocked the read-only look at Cloudflare that comes first; ask the owner. Then: check the names are free, database `camptally`, Worker `camptally` (the same t5 code, its own new `HEALTH_KEY`, no `DEV_CODES`, no `ADMIN_PASSWORD`, 5-minute timer), the address, updater t2 with `LIVE_DB`, then copy `test/` to `live/`.
+- Inviting coaches needs its own yes.
 - Whether to add the test site to the weekly app health check.
 
 ## To find out before the trial

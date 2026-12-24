@@ -1,11 +1,11 @@
 /* CampTally updater Worker (copied from CrankPulse updater.js, read only original): installs builds from GitHub into the site's D1 database.
    GitHub pings /hook on every push (instant); a 5-minute cron is the backup. */
-const UPDATER = 't1';
+const UPDATER = 't2';
 const REPO = 'jeffscarcello-tech/campbox-builds';
 const BRANCH = 'main';
 const PART = 50000;
 const APP_KIND = 'camptally';
-const SITES = [ { name: 'test', dir: 'test', db: 'TEST_DB' } ];   // each site reads only its own folder into its own database
+const SITES = [ { name: 'test', dir: 'test', db: 'TEST_DB' }, { name: 'live', dir: 'live', db: 'LIVE_DB' } ];   // each site reads only its own folder into its own database
 
 async function getText(path, ref) {
   const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref || BRANCH}/${path}?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' }, cf: { cacheTtl: 0 } });
@@ -17,7 +17,7 @@ async function ensure(db) {
   await db.prepare('CREATE TABLE IF NOT EXISTS appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))').run();
 }
-const setMeta = (db, k, v) => db.prepare('INSERT OR REPLACE INTO appmeta (k, v) VALUES (?1, ?2)').bind(k, v).run();
+const setMeta = async (db, k, v) => db.prepare('INSERT OR REPLACE INTO appmeta (k, v) VALUES (?1, ?2)').bind(k, v).run();
 function bundleOk(b) {
   if (!(b && typeof b.html === 'string' && b.html.length > 1000 && typeof b.parent === 'string' && typeof b.sw === 'string' && b.build && b.manifest && b.icon_svg && b.i192 && b.i512 && b.apple)) return 'not_an_app_file';
   if (b.app !== APP_KIND) return 'wrong_app';
