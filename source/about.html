@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11100e" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>CampTally: sign-ups for sports camps</title>
+<meta name="description" content="For coaches who run camps with a Google Form, a spreadsheet and e-transfers. Sign-up, waivers, payments and check-in, from your phone.">
+<meta property="og:title" content="CampTally: sign-ups for sports camps">
+<meta property="og:description" content="Parents sign up on their phone. You see who is in, who has paid and who is waiting.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="__SITE__/icon-512.png?v=__BUILD__">
+<link rel="icon" href="/icon.svg?v=__BUILD__">
+<style>
+/*__CSS__*/
+html,body{height:auto;min-height:100%}
+@media screen and (display-mode:standalone),screen and (display-mode:fullscreen){html,body{height:auto;min-height:min(100vh,calc(100dvh + env(safe-area-inset-top,0px)));overflow:visible}}
+body{overscroll-behavior:auto}
+.wrap{max-width:720px;margin:0 auto;padding:calc(var(--sat) + 16px) calc(var(--sar) + 16px) calc(var(--sab) + 24px) calc(var(--sal) + 16px)}
+.logo{display:flex;align-items:center;gap:12px;margin:0 0 16px}.logo img{flex:none;width:44px;height:44px;border-radius:11px}
+h1{margin:0;font-size:26px;font-weight:900;letter-spacing:-.02em}
+.card h2{font-size:18px;text-transform:none;letter-spacing:-.01em;color:var(--tx)}
+.card ul{margin:6px 0;padding:0 0 0 20px}.card li{margin:6px 0;overflow-wrap:anywhere}
+a{color:var(--acc);font-weight:700}
+.hero{text-align:center;padding:12px 0 20px}.hero img{width:76px;height:76px;border-radius:18px}.hero h1{font-size:36px;margin:8px 0 0}.hero h1 b{color:var(--acc)}.hero p{max-width:480px;margin:10px auto}.lead{font-size:20px;font-weight:800;line-height:1.3}.hero .btn{max-width:360px;margin:18px auto 0}
+.phone{max-width:340px;margin:0 auto 24px;border:8px solid var(--tx);border-radius:34px;padding:18px 14px 8px;background:var(--card)}.phone p{margin:0}.phone .t{font-weight:900;font-size:19px;letter-spacing:-.01em}.phone .s{color:var(--dim);margin:4px 0 8px}.phone .s b{color:var(--tx);font-size:24px;font-weight:900}.phone .b{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.phone .b i{display:block;width:92%;height:100%;background:var(--acc)}
+.phone ul{list-style:none;margin:10px 0 0;padding:0}.phone li{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}.phone li:first-child{border-top:0}.phone li span{flex:1;min-width:0}.phone li b,.phone li small{display:block}.phone li small{color:var(--dim)}.phone li i{font-style:normal;font-weight:800;font-size:15px;color:var(--acc)}.phone li i.ok{color:var(--ok)}.phone li i.bad{color:var(--bad)}
+.st{counter-reset:s;list-style:none;margin:0;padding:0}.st li{counter-increment:s;display:flex;gap:12px;padding:8px 0}.st li::before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--acc);color:var(--onacc);font-weight:900;display:flex;align-items:center;justify-content:center}.st span{min-width:0}.pr{font-size:20px;font-weight:900}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="hero"><img src="/icon.svg?v=__BUILD__" alt=""><h1>Camp<b>Tally</b></h1>
+<p class="lead">For coaches who run camps with a Google Form, a spreadsheet and a lot of e-transfers.</p>
+<p>Parents sign up on their phone. You see who is in, who has paid and who is waiting, all in one list.</p>
+<a class="btn pri" href="/">Open CampTally</a></header>
+<div class="phone" role="img" aria-label="A list on a phone: Avery has paid, Blake owes $125, and Casey is second in line."><div aria-hidden="true"><p class="t">Summer Volleyball Camp</p><p class="s"><b>$2,750</b> paid of $3,000</p><div class="b"><i></i></div><ul><li><span><b>Avery Sample</b><small>Ages 9 to 11</small></span><i class="ok">Paid</i></li><li><span><b>Blake Sample</b><small>Ages 9 to 11</small></span><i class="bad">Owes $125</i></li><li><span><b>Casey Sample</b><small>Ages 12 to 14</small></span><i>2nd in line</i></li></ul></div></div>
+<section class="card"><h2>How it goes</h2>
+<ol class="st">
+<li><span><b>Make the camp.</b> Dates, groups, price, spots, and the waiver your club already uses.</span></li>
+<li><span><b>Share the link.</b> Paste it in a message, or print a poster with a QR code.</span></li>
+<li><span><b>Mark who has paid.</b> E-transfer or cash, straight to you. One tap for each family.</span></li>
+<li><span><b>Check kids in at the door.</b> Allergies and phone numbers at hand, also in a gym with no signal.</span></li>
+</ol>
+</section>
+<section class="card"><h2>What it takes care of</h2>
+<ul>
+<li><b>The last spot.</b> Two families can't both get it. The next one can join the waitlist.</li>
+<li><b>Brothers and sisters.</b> One form, one signature, and a sibling discount if you like.</li>
+<li><b>The waiver.</b> The exact words each parent signed are saved, with the date.</li>
+<li><b>Next year.</b> Copy the camp, check the dates, and open it again.</li>
+</ul>
+</section>
+<section class="card"><h2>Children's details</h2>
+<p>Health notes are encrypted. Only you, and helpers you choose, can open them, and they are never in an email. Families' details are deleted after camp, on a date you can see. No ads, no trackers, and no accounts for children. More on the <a href="/privacy">privacy page</a>.</p>
+</section>
+<!--pay--><section class="card"><h2>What it costs</h2>
+<p><b class="pr">One camp is free to try</b>, up to 15 athletes.</p>
+<p>Your first 3 camps are $39 each. After that, they're $29. That is once for each camp, in Canadian dollars, for any number of athletes. No subscription. See the <a href="/terms">terms</a> for refunds.</p>
+</section><!--/pay--><!--trial--><section class="card"><h2>What it costs</h2>
+<p>It is free during the trial. For now, only coaches who were asked can start a club.</p>
+</section><!--/trial-->
+<section class="card"><h2>Where it comes from</h2>
+<p>CampTally began as the sign-up page for one coach's own volleyball camp. Questions go to <a href="mailto:support@shotpulse.app">support@shotpulse.app</a>.</p>
+</section>
+<p class="dim small" style="text-align:center"><a href="/terms">Terms</a> and <a href="/privacy">Privacy</a></p>
+</main>
+</body>
+</html>

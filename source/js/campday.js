@@ -14,7 +14,7 @@
   /* health notes this person may no longer see */
   function noNotes(o) { let n = 0; for (const k in D.lists) if (k.startsWith(o + '|')) D.lists[k].kids.forEach(x => { if (x.notes) { delete x.notes; n++; } }); if (n) save(); }
 
-  const on = d => (st().camps || []).filter(c => c.start <= d && c.end >= d && !c.wiped).sort((a, b) => b.in - a.in);
+  const on = d => (st().camps || []).filter(c => c.start <= d && c.end >= d && !c.wiped && c.status !== 'cancelled').sort((a, b) => b.in - a.in);
   const today = () => on(U.today()), pick = () => { const l = today(); if (!l.some(c => c.id === camp)) camp = l.length ? l[0].id : null; return camp; };
   const list = () => (pick() ? D.lists[id(camp, U.today())] || null : null);
   /* how a child stands: what the server said, with this phone's unsent taps on top */
@@ -77,7 +77,7 @@
   function html() {
     tidy(); const cs = st().camps, t = today(), c = pick(), l = list();
     if (!cs) return '<div class="card"><p class="dim">Loading…</p></div>';
-    if (!c) { const up = cs.filter(x => x.start > U.today()).sort((a, b) => (a.start < b.start ? -1 : 1))[0]; return '<div class="card"><div class="ch"><h2>No camp today</h2></div><p>' + (up ? U.esc(up.name) + ' starts ' + U.day(up.start) + '.' : 'On the days of a camp, its kids show here.') + ' You check them in with one tap, see who to call, and sign them out with who picked them up. It works with no signal.</p></div>' + next(); }
+    if (!c) { const up = cs.filter(x => x.start > U.today() && x.status !== 'cancelled').sort((a, b) => (a.start < b.start ? -1 : 1))[0]; return '<div class="card"><div class="ch"><h2>No camp today</h2></div><p>' + (up ? U.esc(up.name) + ' starts ' + U.day(up.start) + '.' : 'On the days of a camp, its kids show here.') + ' You check them in with one tap, see who to call, and sign them out with who picked them up. It works with no signal.</p></div>' + next(); }
     const x = cs.find(y => y.id === c), many = l && l.kids.length > 6, todo = setup(x, l);
     return (t.length > 1 ? '<label class="fl" for="dyCamp" style="margin-top:0">Camp</label><select class="field" id="dyCamp" style="margin-bottom:12px">' + t.map(x => '<option value="' + x.id + '"' + (x.id === c ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select>' : '') +
       (todo ? '<div class="card"><div class="ch"><h2>' + U.esc(x.name) + '</h2></div><p>' + todo + '</p>' + (org().role === 'owner' ? '<button class="btn pri" id="dyOpen">Open the camp</button>' : '') + '</div>' : l ? '<div class="card" id="dyTop">' + head(l) + '</div><div class="card">' + (many ? '<input class="field" id="dyQ" type="search" placeholder="Search everyone" aria-label="Search everyone" autocomplete="off" value="' + U.esc(q) + '" style="margin-bottom:10px">' : '') + (l.groups.length > 1 ? '<select class="field" id="dyGrp" aria-label="Group" style="margin-bottom:14px"><option value="">All groups</option>' + l.groups.map(g => '<option value="' + g.id + '"' + (g.id === grp ? ' selected' : '') + '>' + U.esc(g.name) + '</option>').join('') + '</select>' : '') + '<div class="list' + (many || l.groups.length > 1 ? '' : ' up') + '" id="dyL">' + rows(l) + '</div></div>'

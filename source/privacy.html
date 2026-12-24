@@ -28,7 +28,7 @@ a{color:var(--acc);font-weight:700}
 <div class="card">
 <p>Clubs use CampTally to take sign-ups for their camps. The club running your camp decides what to ask, and uses the answers to run the camp. CampTally keeps them for the club.</p>
 <p>There are no ads, no trackers and no accounts for children. We don't sell anyone's details.</p>
-<p class="dim">CampTally is in a trial with a few clubs. Last changed December 24, 2026.</p>
+<p class="dim"><!--trial-->CampTally is in a trial with a few clubs. <!--/trial-->Last changed December 24, 2026.</p>
 </div>
 <section class="card"><h2>What is kept when you sign up</h2>
 <ul>
@@ -62,7 +62,7 @@ a{color:var(--acc);font-weight:700}
 <p>CampTally runs on Cloudflare, which stores the details and sends the emails. They may be stored or handled outside Canada, where other countries' laws apply. We can't promise that they stay in Canada.</p>
 </section>
 <section class="card"><h2>Emails</h2>
-<p>You get a confirmation when you sign up, and may get waitlist offers and messages from the organizer about the camp. They never hold health notes or your child's last name, unless the organizer types it in a message. We keep a note that an email was sent for up to 60 days.</p>
+<p>You get a confirmation when you sign up, and may get waitlist offers, messages from the organizer about the camp, and a notice if it is cancelled. They never hold health notes or your child's last name, unless the organizer types it in a message. We keep a note that an email was sent for up to 60 days.</p>
 </section>
 <section class="card"><h2>Keeping out bots</h2>
 <p>The sign-up form uses Cloudflare Turnstile to check that a person is sending it. It looks at your browser and connection, not at what you type. See <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener">Cloudflare's privacy page for Turnstile</a>.</p>
@@ -75,7 +75,9 @@ a{color:var(--acc);font-weight:700}
 <ul>
 <li>We keep your email, your name and picture settings, the type of phone you signed in on, and your club's name, colours, logo, reply address and e-transfer address.</li>
 <li>If you turn on Face ID, a fingerprint or the like, your device does the check. We keep a public key, the type of device and when it was last used. We never get your face or finger.</li>
-<li>A sign-in ends after 180 days without use. Your account stays until you ask us to delete it.</li>
+<!--pay--><li>You pay for a camp on <b>Stripe's</b> page. Stripe gets your email address, the amount and a number for your club, and nothing about your camps or families. We never see your card. See <a href="https://stripe.com/privacy" target="_blank" rel="noopener">Stripe's privacy page</a>.</li>
+<li>We keep a record of each payment for our books: your club, the camp's name and first day, the amount, the date, any refund, and what you wrote when you asked for one. It stays when the camp is deleted.</li>
+<!--/pay--><li>A sign-in ends after 180 days without use. Your account stays until you ask us to delete it.</li>
 <li>Your phone keeps your sign-in and your camps' setup, so they open with no signal. On camp day it also keeps that day's list, which is deleted when the day is over or you sign out.</li>
 </ul>
 </section>

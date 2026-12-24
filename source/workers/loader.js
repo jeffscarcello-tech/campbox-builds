@@ -220,7 +220,7 @@ const invitesOf = async (env, u) => ((await env.DB.prepare('SELECT i.id, i.perms
 const siteOwner = env => String(env.OWNER_EMAIL || '').trim().toLowerCase(), isBoss = (env, u) => !!siteOwner(env) && u.email === siteOwner(env);
 const trialOn = env => !!siteOwner(env) && env.OPEN_TO_ALL !== '1';
 const mayStart = async (env, email) => !trialOn(env) || email === siteOwner(env) || !!(await env.DB.prepare('SELECT 1 FROM coaches WHERE email = ?1').bind(email).first());
-const clubsOf = async (env, u) => Object.assign({ orgs: await myOrgs(env, u.id), invites: await invitesOf(env, u), start: await mayStart(env, u.email) }, isBoss(env, u) ? { boss: true } : {});
+const clubsOf = async (env, u) => Object.assign({ orgs: await myOrgs(env, u.id), invites: await invitesOf(env, u), start: await mayStart(env, u.email), pays: payOn(env) }, isBoss(env, u) ? { boss: true } : {});
 /* a phone's own number (made once, sent only when signing in), kept as a hash together with the address */
 const devKey = async (email, dev) => (/^[a-f0-9]{48}$/.test(dev || '') ? sha('dev:' + email + ':' + dev) : null);
 
@@ -1403,7 +1403,11 @@ async function route(request, env, ctx) {
     const c = m[1] === 'c' ? await campBySlug(env, m[2]) : null, name = c ? c.camp.row.name + ', ' + c.o.name : 'Camp sign-up', about = c ? 'Sign up for ' + c.camp.row.name : 'Camp sign-up';
     return res(app.parent.replaceAll('__CAMP__', () => escHtml(name)).replaceAll('__ABOUT__', () => escHtml(about)), 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-store' + AS_IS }, guard(app.csp && app.csp.parent, m[1] === 'c' && botOn(env)), m[1] === 'p' ? { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } : {}), 200);
   }
-  if (p === '/privacy' && app.privacy) return res(app.privacy, 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-cache' + AS_IS }, guard()));
+  /* pages with no script. The parts about money show only where coaches pay, and the ones about the trial only where they don't */
+  if (['/privacy', '/about', '/terms', '/paid'].includes(p) && app[p.slice(1)]) {
+    const back = /^\?camp=c[a-f0-9]{16}$/.test(url.search) ? url.search : '', t = app[p.slice(1)].replace(payOn(env) ? /<!--trial-->[^]*?<!--\/trial-->/g : /<!--pay-->[^]*?<!--\/pay-->/g, '').replace(/<!--\/?(pay|trial)-->/g, '').replaceAll('__SELLER__', () => escHtml(env.SELLER || 'CampTally')).replaceAll('__BACK__', back).replaceAll('__SITE__', () => env.SITE_URL || '');
+    return res(t, 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-cache' + AS_IS }, guard()));
+  }
   if (p === '/sw.js') return res(app.sw, 'application/javascript; charset=utf-8', { 'Service-Worker-Allowed': '/' });
   if (p === '/manifest.webmanifest') return res(app.manifest, 'application/manifest+json');
   if (p === '/icon.svg') return res(app.icon_svg, 'image/svg+xml', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });

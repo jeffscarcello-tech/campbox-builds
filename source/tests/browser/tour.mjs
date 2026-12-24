@@ -1,7 +1,7 @@
 // Opens every screen and pop-up at 7 sizes with a pretend notch and home bar, and measures the layout.
-// Run: node source/tests/browser/tour.mjs "app light"   (app, day, new or parent, light or dark; add shots to save pictures)
-import { chromium, site, buildTo, phone, tally } from '../kit.mjs'; import { world, dayWorld, coach, fresh, FRESH, SIZES, safe, setSafe, APP, DAY, PARENT } from './views.mjs';
-const arg = process.argv[2] || 'app light', theme = /dark/.test(arg) ? 'dark' : 'light', pics = /shots/.test(process.argv.join(' ')), T = tally('tour ' + arg), b = await chromium.launch(), { s, w } = await (/^day/.test(arg) ? dayWorld() : /^new/.test(arg) ? site(buildTo('main')).then(s => ({ s })) : world()); let n = 0;
+// Run: node source/tests/browser/tour.mjs "app light"   (app, day, new, money or parent, light or dark; add shots to save pictures)
+import { chromium, site, buildTo, phone, tally } from '../kit.mjs'; import { world, dayWorld, coach, fresh, FRESH, SIZES, safe, setSafe, APP, DAY, PARENT, MONEY, moneyWorld } from './views.mjs';
+const arg = process.argv[2] || 'app light', theme = /dark/.test(arg) ? 'dark' : 'light', pics = /shots/.test(process.argv.join(' ')), T = tally('tour ' + arg), b = await chromium.launch(), { s, w } = await (/^money/.test(arg) ? moneyWorld() : /^day/.test(arg) ? dayWorld() : /^new/.test(arg) ? site(buildTo('main')).then(s => ({ s })) : world()); let n = 0;
 /* iPhone Home Screen app: iOS leaves the top sharp only if the thing 4 px down in the middle is a pinned, solid bar as wide as the screen
    (WebKit's rules, see "The top of the iPhone app" in README.md). A pop-up lies over it: iOS keeps the bar it already found. */
 const edge = () => {
@@ -34,12 +34,13 @@ async function walk(pg, views, k, tag) { const i = /largest/.test(tag) ? 1 : 0;
       const end = await pg.evaluate(sab => { const e = document.querySelector('#sheet'); if (!e || e.style.display !== 'flex' || !document.querySelector('#keep').hidden) return 0; const q = document.querySelector('#sheetBody'), t = q.scrollTop; q.scrollTop = 1e6; const l = [...q.querySelectorAll('button,a,input')].filter(x => x.offsetParent).pop(), o = l ? l.getBoundingClientRect().bottom - (innerHeight - sab) : 0; q.scrollTop = t; return o; }, safe(W, H)[1]); T.check(end <= 1, tag + ', ' + name + ' at ' + W + 'x' + H + ': last button under the home bar by ' + end);
       if (pics && [375, 852, 1280].includes(W)) await pg.shot('tour-' + tag.replace(/\W+/g, '-') + '-' + name.replace(/\W+/g, '-') + '-' + W); }
   }
-  T.eq(pg.errs.filter(e => !/404|mail\/check/.test(e)), [], tag + ': no errors'); await pg.ctx.close();
+  T.eq(pg.errs.filter(e => !/404|mail\/check|\/cancel$/.test(e)), [], tag + ': no errors'); await pg.ctx.close();
 }
 const jobs = [];
 if (/app/.test(arg)) { for (const k of ['plain', 'long']) for (const text of ['', 'xl']) jobs.push(async () => { const pg = await coach(b, s, w[k].c, { theme, text }); await pg.go('/'); await pg.waitForSelector('.tabs'); await walk(pg, APP.full, k, k + (text ? ' largest' : '')); });
   for (const text of ['', 'xl']) jobs.push(async () => { const pg = await coach(b, s, w.none.c, { theme, text }); await pg.go('/'); await pg.waitForSelector('.tabs'); await walk(pg, text ? APP.none : APP.none.concat(APP.out), 'none', 'nothing yet' + (text ? ' largest' : '')); }); }
 else if (/^day/.test(arg)) for (const k of ['plain', 'long']) for (const text of ['', 'xl']) for (const who of ['owner', 'helper']) jobs.push(async () => { const pg = await coach(b, s, who === 'owner' ? w[k].c : w[k].helper, { theme, text }); await pg.go('/'); await pg.waitForSelector('#dyL'); await walk(pg, DAY(w)[who], k, 'day ' + k + (text ? ' largest' : '')); });
+else if (/^money/.test(arg)) for (const k of ['plain', 'long']) { for (const text of ['', 'xl']) for (const who of ['coach', 'owner']) jobs.push(async () => { const pg = await coach(b, s, who === 'owner' ? w.owner : w[k].c, { theme, text, pays: true, boss: who === 'owner' }); await pg.go('/'); await pg.waitForSelector('.tabs'); await walk(pg, MONEY(w, k)[who], k, 'money ' + k + (text ? ' largest' : '')); }); jobs.push(async () => { const pg = await phone(b, s, { ctx: { colorScheme: theme } }); await walk(pg, MONEY(w, k).parent, k, 'parent money ' + k); }); }
 else if (/^parent/.test(arg)) for (const k of ['plain', 'long']) jobs.push(async () => { const pg = await phone(b, s, { ctx: { colorScheme: theme } }); await walk(pg, PARENT(w), k, 'parent ' + k); });
 if (/^new/.test(arg)) for (const long of [false, true]) for (const text of ['', 'xl']) jobs.push(async () => { const f = await fresh(s, long), pg = await coach(b, s, f.c, { theme, text }); await walk(pg, FRESH(f), 'fresh', 'new camp' + (long ? ' long' : '') + (text ? ' largest' : '')); });
 await Promise.all(jobs.map(j => j().catch(e => T.check(false, 'stopped: ' + String(e.stack || e).slice(0, 700)))));

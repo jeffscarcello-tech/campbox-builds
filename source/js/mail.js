@@ -3,7 +3,7 @@
   'use strict';
   const U = CT.u, { $, $$, F, sheet, toast, busy, api, msg } = CT.ui;
   const WHY = { off: 'email isn\'t set up on this site', test: 'this is the test site, which emails only its owner', bounced: 'their address turned it away', refused: 'the address doesn\'t work', failed: 'it didn\'t go through after 6 tries', unsure: 'it was cut off, so it may or may not have arrived', limit: 'the most emails for one day was reached', busy: 'too many emails today' };
-  const KIND = { confirm: 'the confirmation', link: 'their private link', update: 'the change to their sign-up', offer: 'the spot you offered', msg: 'your message', invite: 'the invitation', warn: 'the clean-up reminder' }, why = w => WHY[w] || 'it could not be sent';
+  const KIND = { confirm: 'the confirmation', link: 'their private link', update: 'the change to their sign-up', offer: 'the spot you offered', msg: 'your message', invite: 'the invitation', warn: 'the clean-up reminder', cancel: 'the news that camp is cancelled', due: 'the reminder to pay', answer: 'the answer about a refund', own: 'the news about a payment' }, why = w => WHY[w] || 'it could not be sent';
   const aud = (c, a) => ({ all: 'Everyone in camp', owe: 'Everyone who still owes', wait: 'Everyone waiting' }[a] || (c.groups.find(g => g.id === a) || { name: 'A group' }).name);
   /* v: what was typed so far, kept when going back from the preview */
   function write(c, v) {

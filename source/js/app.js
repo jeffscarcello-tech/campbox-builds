@@ -25,7 +25,7 @@
   function go(v) { view = v; render(true); }
 
   /* ---------- sign-in ---------- */
-  const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + '). <a id="fPriv" href="/privacy" target="_blank" rel="noopener" style="color:inherit">Privacy</a></p>';
+  const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + '). <a id="fAbout" href="/about" target="_blank" rel="noopener" style="color:inherit">About</a>, <a id="fTerms" href="/terms" target="_blank" rel="noopener" style="color:inherit">Terms</a>, <a id="fPriv" href="/privacy" target="_blank" rel="noopener" style="color:inherit">Privacy</a></p>';
   const hero = t => '<div class="logo"><img src="/icon.svg?v=' + APP.build + '" alt=""><h1>Camp<b>Tally</b></h1><p>' + t + '</p></div>';
   const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button>' + CT.passkey.button() + '</div>' + foot() + '</main>';
   /* a number this phone makes up once and keeps, also after signing out: the server knows a phone that signed in before by it, so
@@ -65,7 +65,7 @@
   }
 
   /* ---------- the trial: the server says who may start a club, and who keeps the list ---------- */
-  const may = r => { const s = st(); s.start = r.start !== false; s.boss = !!r.boss; };
+  const may = r => { const s = st(); s.start = r.start !== false; s.boss = !!r.boss; s.pays = !!r.pays; };
   const trialHtml = e => '<div class="ch"><h2>CampTally is in a trial</h2></div><p>For now, only coaches who were asked can start a club. <b>' + U.esc(e) + '</b> isn\'t on the list.</p><p><b>Helping a club?</b> Ask them to add this address under Helpers.</p><p><b>Signing up a child?</b> Use the link your coach sent. You don\'t need an account.</p>';
 
   /* ---------- the first club ---------- */
@@ -118,7 +118,7 @@
   let lastMe = 0;
   function refreshMe(now) {
     if (!st().token || (!now && Date.now() - lastMe < 30000)) return Promise.resolve(); lastMe = Date.now(); const t = st().token;
-    return U.fetchJson('/api/me', {}, t).then(r => { if (st().token !== t) return; if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), look = () => JSON.stringify([s.user, s.orgs, s.invites, s.start, s.boss]), was = look(); s.user = r.user; setClubs(r); if (look() !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+    return U.fetchJson('/api/me', {}, t).then(r => { if (st().token !== t) return; if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), look = () => JSON.stringify([s.user, s.orgs, s.invites, s.start, s.boss, s.pays]), was = look(); s.user = r.user; setClubs(r); if (look() !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
   }
   /* the clubs and what may be done in each, from the server. What is no longer allowed leaves the phone at once */
   function setClubs(r) {
@@ -131,9 +131,9 @@
   CT.app = { clubChanged, refreshMe, setClubs, leave, APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
   CT.start = () => {
     const c = /[?&]camp=(c[a-f0-9]{16})/.exec(location.search); if (c) { CT.camps.show(c[1]); history.replaceState(null, '', '/'); }
-    CT.day.tidy(); if (st().token && !c && CT.day.on()) view = 'day'; render(true); if (!c) toDay(); afterReload();
+    CT.day.tidy(); if (st().token && !c && CT.day.on()) view = 'day'; render(true); if (!c) toDay(); afterReload(); CT.bills.back();
     refreshMe(); sayBye();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); sayBye(); refreshMe(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); sayBye(); refreshMe(); CT.bills.back(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
     addEventListener('online', () => { quietCheck(); sayBye(); }); setTimeout(quietCheck, 2500);
     if ('serviceWorker' in navigator) { navigator.serviceWorker.addEventListener('controllerchange', quietCheck); navigator.serviceWorker.register('/sw.js').catch(() => {}); }
     window.__CT = { APP, st, view: () => view, go };
