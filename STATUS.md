@@ -5,16 +5,16 @@ Last updated: 2026-12-24
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t5 | ct-20261224a (0.4.0) | `/api/health` |
+| `camptallytest.shotpulse.app` | t6 | ct-20261224b (0.4.1) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
-| `camptally.shotpulse.app` (**live**) | t5 | ct-20261224a (0.4.0) | `/api/health` |
+| `camptally.shotpulse.app` (**live**) | t6 | ct-20261224b (0.4.1) | `/api/health` |
 
-Next: a new date letter, 0.4.1. Worker code t6, updater t3. The live site changes only after a yes in the chat.
+Next: a new date letter, 0.4.2. Worker code t7, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
-- Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, secrets `HEALTH_KEY` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
-- **Live:** database `camptally` (`48390909-0fb7-40f6-9c19-9cdb27caf540`) and Worker `camptally`: `DB`, `EMAIL` (may write to anyone, from one sender only), `MAIL_FROM`, `SITE_URL`, secret `HEALTH_KEY` (its own, made on Cloudflare and never shown). No `DEV_CODES` and no `ADMIN_PASSWORD`, so there is no install page. Same 5-minute timer.
+- Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, secrets `HEALTH_KEY`, `OWNER_EMAIL` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
+- **Live:** database `camptally` (`48390909-0fb7-40f6-9c19-9cdb27caf540`) and Worker `camptally`: `DB`, `EMAIL` (may write to anyone, from one sender only), `MAIL_FROM`, `SITE_URL`, secrets `OWNER_EMAIL` and `HEALTH_KEY` (its own, made on Cloudflare and never shown). No `DEV_CODES` and no `ADMIN_PASSWORD`, so there is no install page. Same 5-minute timer.
 - Worker `camptally-updater`: `TEST_DB`, `LIVE_DB`, secret `HOOK_SECRET`. Timer every 5 minutes, and a GitHub webhook that installs within seconds of a push.
 - Sending address `camptally.shotpulse.app`.
 
@@ -35,6 +35,7 @@ Next: a new date letter, 0.4.1. Worker code t6, updater t3. The live site change
 - Tested for 0.4.0: all 45 suites (462 server checks, 95 security checks, every screen at 7 sizes in light and dark). On the real site 57 of 58 checks passed; the last one expected an old reason for an unsent email and was corrected, not run again.
 
 - **The live site, 2026-12-24.** Made after the owner's yes, with the same Worker code (same SHA-256) and the same build as the test site. `look.mjs` passed 8 of 8 on it: health, the first page on a phone and a computer, no install page. Nobody has signed in there yet and no email has been sent from it.
+- **0.4.1 and t6, the trial list, on both sites.** Asked for by the owner. Only they and the coaches on their list (Settings, Coaches) can start a club. Tested: all 46 suites, 58 of 58 on the real test site, a stranger refused there, and `look.mjs` on the live site. Taking `OWNER_EMAIL` away opens a site to everyone (stage 5).
 
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
@@ -47,7 +48,7 @@ Next: a new date letter, 0.4.1. Worker code t6, updater t3. The live site change
 - To decide before the live site: a bot check (Cloudflare Turnstile) on the parent form. For now there are limits and **Delete sign-ups**.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
-- Inviting coaches needs its own yes.
+- Add the 2 or 3 trial coaches in Settings, Coaches, and send them the link. The owner does this: nothing is emailed by itself.
 - Whether to add the test site to the weekly app health check.
 
 ## To find out before the trial
