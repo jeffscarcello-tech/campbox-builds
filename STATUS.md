@@ -7,9 +7,9 @@ Last updated: 2026-12-24
 |---|---|---|---|
 | `camptallytest.shotpulse.app` | t8 | ct-20261224d (0.4.3) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
-| `camptally.shotpulse.app` (**live**) | t7 | ct-20261224c (0.4.2) | `/api/health` |
+| `camptally.shotpulse.app` (**live**) | t8 | ct-20261224d (0.4.3) | `/api/health` |
 
-Next: a new date letter, 0.4.4. Worker code t9, updater t3. **Waiting for a yes for live: 0.4.3 with t8** (Worker first, then `test/` into `live/`). The live site changes only after a yes in the chat.
+Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -38,7 +38,7 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. **Waiting for a yes 
 - **The live site, 2026-12-24.** Made after the owner's yes, with the same Worker code (same SHA-256) and the same build as the test site. `look.mjs` passed 8 of 8 on it: health, the first page on a phone and a computer, no install page. Nobody has signed in there yet and no email has been sent from it.
 - **0.4.1 and t6, the trial list, on both sites.** Asked for by the owner. Only they and the coaches on their list (Settings, Coaches) can start a club. Tested: all 46 suites, 58 of 58 on the real test site, a stranger refused there, and `look.mjs` on the live site. Taking `OWNER_EMAIL` away opens a site to everyone (stage 5).
 - **0.4.2 and t7, a privacy page and a bot check.** The owner asked for both straight on the live site, because nobody uses it yet. Tested: all 48 suites, and `look.mjs` 11 of 11 on the live site. The real check loads on the live form at the right size, and held back a test browser as it should. Not tested: a real person passing it, because Cloudflare refuses test browsers on purpose. In a test browser with a pretend `deviceScaleFactor` the box looks shrunken; with the real density it doesn't.
-- **0.4.3 and t8, Face ID sign-in, test site only.** Asked for by the owner. Tested: all 49 suites, 6 of 6 for Face ID and 58 of 58 on the real test site; the made-up rows were removed. A pretend Face ID was used: the real one can only be tried on the owner's iPhone. The privacy page got one new line about it.
+- **0.4.3 and t8, Face ID sign-in, on both sites.** Asked for by the owner, who said yes to live on 2026-12-24, with the new line on the privacy page. Tested: all 49 suites, 6 of 6 for Face ID and 58 of 58 on the real test site; the made-up rows were removed. A pretend Face ID was used: the real one can only be tried on the owner's iPhone. On live: `look.mjs` 11 of 11, the button shows on an iPhone-sized page, and nothing was written to the live database.
 
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
@@ -49,7 +49,7 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. **Waiting for a yes 
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
 - The owner approved the privacy page's words on 2026-12-24, for the trial. A professional should check it before the first paying customer. If the words change, ask again.
-- Try Face ID on the test site: turn it on, sign out, sign in with it. Then a yes for the live site, which also covers the new line on the privacy page.
+- Turn Face ID on once on the live site: the one from the test site does not work there.
 - Prices are decided (2026-12-24): one free camp up to 15 athletes, then $39 each for a club's first 3 paid camps and $29 each after that, no reset. Rules are in BUILD-BRIEF.md, section 8. Next: ask the trial coaches if they would pay it. Stage 5 still needs its own yes.
 - Sign up one made-up child on the live site: the first real pass through the bot check.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.

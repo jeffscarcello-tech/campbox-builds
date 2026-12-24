@@ -6,7 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
-- **ct-20261224d (0.4.3), 2026-12-24, Worker code t8. Test site only.** Sign in with Face ID, Touch ID, a fingerprint or Windows Hello, next to the emailed codes.
+- **ct-20261224d (0.4.3), 2026-12-24, Worker code t8.** Sign in with Face ID, Touch ID, a fingerprint or Windows Hello, next to the emailed codes.
 - **ct-20261224c (0.4.2), 2026-12-24, Worker code t7.** A privacy page at `/privacy`, linked from the sign-up form, private pages, sign-in and Settings. A bot check (Cloudflare Turnstile) on the parent form of the live site.
 - **ct-20261224b (0.4.1), 2026-12-24, Worker code t6.** The trial: only the site owner and the coaches on their list can start a club. The list is in Settings under **Coaches**, for the owner only.
 - **The live site, 2026-12-24, updater code t2.** `camptally.shotpulse.app` with its own Worker and database, starting on 0.4.0. Each site takes only its own folder, and trouble with one never stops the other.
