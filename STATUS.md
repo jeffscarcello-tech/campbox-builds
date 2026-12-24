@@ -5,18 +5,19 @@ Last updated: 2026-12-24
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t6 | ct-20261224b (0.4.1) | `/api/health` |
+| `camptallytest.shotpulse.app` | t7 | ct-20261224c (0.4.2) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
-| `camptally.shotpulse.app` (**live**) | t6 | ct-20261224b (0.4.1) | `/api/health` |
+| `camptally.shotpulse.app` (**live**) | t7 | ct-20261224c (0.4.2) | `/api/health` |
 
-Next: a new date letter, 0.4.2. Worker code t7, updater t3. The live site changes only after a yes in the chat.
+Next: a new date letter, 0.4.3. Worker code t8, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
 - Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, secrets `HEALTH_KEY`, `OWNER_EMAIL` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
-- **Live:** database `camptally` (`48390909-0fb7-40f6-9c19-9cdb27caf540`) and Worker `camptally`: `DB`, `EMAIL` (may write to anyone, from one sender only), `MAIL_FROM`, `SITE_URL`, secrets `OWNER_EMAIL` and `HEALTH_KEY` (its own, made on Cloudflare and never shown). No `DEV_CODES` and no `ADMIN_PASSWORD`, so there is no install page. Same 5-minute timer.
+- **Live:** database `camptally` (`48390909-0fb7-40f6-9c19-9cdb27caf540`) and Worker `camptally`: `DB`, `EMAIL` (may write to anyone, from one sender only), `MAIL_FROM`, `SITE_URL`, `TURNSTILE_SITEKEY`, secrets `TURNSTILE_SECRET`, `OWNER_EMAIL` and `HEALTH_KEY` (its own, made on Cloudflare and never shown). No `DEV_CODES` and no `ADMIN_PASSWORD`, so there is no install page. Same 5-minute timer.
 - Worker `camptally-updater`: `TEST_DB`, `LIVE_DB`, secret `HOOK_SECRET`. Timer every 5 minutes, and a GitHub webhook that installs within seconds of a push.
 - Sending address `camptally.shotpulse.app`.
+- Turnstile check `CampTally sign-up form`, for `camptally.shotpulse.app` only. The test site has none.
 
 ## Done
 - **Stage 1:** sign-in, clubs, making and copying camps, the parent page with a signed waiver, spot limits and waitlist.
@@ -36,6 +37,7 @@ Next: a new date letter, 0.4.2. Worker code t7, updater t3. The live site change
 
 - **The live site, 2026-12-24.** Made after the owner's yes, with the same Worker code (same SHA-256) and the same build as the test site. `look.mjs` passed 8 of 8 on it: health, the first page on a phone and a computer, no install page. Nobody has signed in there yet and no email has been sent from it.
 - **0.4.1 and t6, the trial list, on both sites.** Asked for by the owner. Only they and the coaches on their list (Settings, Coaches) can start a club. Tested: all 46 suites, 58 of 58 on the real test site, a stranger refused there, and `look.mjs` on the live site. Taking `OWNER_EMAIL` away opens a site to everyone (stage 5).
+- **0.4.2 and t7, a privacy page and a bot check.** The owner asked for both straight on the live site, because nobody uses it yet. Tested: all 48 suites, and `look.mjs` 11 of 11 on the live site. The real check loads on the live form at the right size, and held back a test browser as it should. Not tested: a real person passing it, because Cloudflare refuses test browsers on purpose. In a test browser with a pretend `deviceScaleFactor` the box looks shrunken; with the real density it doesn't.
 
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
@@ -45,7 +47,8 @@ Next: a new date letter, 0.4.2. Worker code t7, updater t3. The live site change
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
-- To decide before the live site: a bot check (Cloudflare Turnstile) on the parent form. For now there are limits and **Delete sign-ups**.
+- Read the privacy page (`/privacy`) and approve its words before real families sign up. Then a professional should check it before the first paying customer.
+- Sign up one made-up child on the live site: the first real pass through the bot check.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
 - Add the 2 or 3 trial coaches in Settings, Coaches, and send them the link. The owner does this: nothing is emailed by itself.
