@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261224a (0.4.0), 2026-12-24, Worker code t5.** Fixes from the security check. A sign-in code works only on the phone that asked for it. Helpers have to say yes before they are in, see less, and can leave a club. Private links can be replaced and a wrong email address fixed. **Delete sign-ups** removes made-up ones in one go. Less stays on a phone, and signing out works with no signal. Daily limits on sign-ups, emails and backups.
 - **ct-20261223f (0.3.5), 2026-12-23.** The other half of the blurry top on iPhones: the top bar is now pinned, solid and as wide as the screen on every screen, which is what iOS looks for before it leaves its blur out. Settings spots an old Home Screen icon and says how to replace it.
 - **ct-20261223e (0.3.4), 2026-12-23.** The web address on the poster's tear-off tabs is always whole.
 - **ct-20261223d (0.3.3), 2026-12-23.** Three new poster designs (big ball, big dates, tear-off tabs) with a picture for the sport, in the club's colour or black only. Line drawings, so about half the ink of the old one.
@@ -51,7 +52,7 @@ Worker code (`source/workers/`) does not go through GitHub. It is uploaded throu
 | `ADMIN_PASSWORD` (secret) | camptallytest | Backup install page `/admin` |
 | `EMAIL`, `MAIL_FROM` | camptallytest | Cloudflare Email. On the test site it may write only to the addresses on its allowed list |
 | `SITE_URL` | camptallytest | The site's own address, for links in emails. No queued email goes out without it |
-| `DEV_CODES` = 1 | camptallytest | **Test site only, never live.** Shows the sign-in code on screen when no email could be sent |
+| `DEV_CODES` = 1 | none, only in tests | Shows the sign-in code on screen, and only for `@example.com` addresses. Taken off the test site with t5. **Never set it on a real site** |
 | `TEST_DB`, `HOOK_SECRET` (secret) | camptally-updater | The database it installs into, and the webhook's signature |
 
 ## How the important parts work
@@ -66,11 +67,15 @@ Worker code (`source/workers/`) does not go through GitHub. It is uploaded throu
 - **Emails** wait in the table `mailq`. A confirmation is saved together with the sign-up. Each row is claimed before it is sent, so nobody gets two. A failed one is tried again up to 6 times over about 17 hours. If Cloudflare gives no answer it is marked "unsure" and never sent again by itself. When Cloudflare's daily limit is reached the queue rests for an hour. Limits are at the top of `loader.js`.
 - **Group messages** go once to each address, however many kids they have. The number on the button must match the number the server counts, or nothing is sent.
 - **Camp day** (`source/js/campday.js`) keeps the day's list on the phone. Each tap is saved there first and sent when there is signal. For each child the newest tap wins, in and out apart, whatever order they arrive in.
-- **Helpers** see only camp day, plus payments or health notes if the organizer allows it.
+- **Sign-in.** A code belongs to the page that asked for it: `/api/auth/start` gives back an id, and the code works only with that id (table `codes`: `id` is `sha256('camptally:ask:' + id)`, `code` is `sha256('camptally:code:' + email + ':' + code)`). Each phone keeps a number of its own (`ct_dev`). A phone that has signed in before has its own limit, so strangers guessing can't lock its owner out.
+- **Helpers** are asked by email and get in only after they say yes (table `invites`, 30 days). They see camps and names. Phone numbers, birth dates and pick-up need Camp day, amounts need Payments, notes need Health notes. Email addresses, answers and signed waivers are for the organizer only.
+- **Signing out** clears the phone first and tells the server after, from a list of its own (`ct_bye`) when there was no signal. An answer that arrives after signing out or switching clubs is dropped in `api()` (`ui.js`).
+- **A half-filled parent form** is kept in its tab for 30 minutes and asked about before it shows. On the organizer's phone (`?own=`) it isn't kept at all.
+- **Limits** are named constants at the top of `loader.js`: sign-ups per network, waiting children per group, confirmations, group emails (less in an account's first week), new camps, waiver versions and restores. Families from a backup file never get group emails.
 - **Posters** (`source/js/poster.js`): `MAKE` has the three designs, `DRAW` works out the pictures as lines. Everything stays 18 points from the paper's edge, and words shrink to fit before anything is left out. Design and ink are remembered on the phone, the picture per camp.
 - **PDFs** are made on the phone (`source/js/pdf.js`, no library) and handed to the share menu. Rosters say "See health notes", never what they are.
 - **Clean-up.** The families' details go 12 months after camp (1, 3, 6, 12 or 24 can be picked), after an email 14 days before. The camp's own setup stays so it can be copied next year.
-- **The parent's private link** is stored only as a fingerprint, so a copy of the database doesn't give the links away.
+- **The parent's private link** is stored only as a fingerprint, so a copy of the database doesn't give the links away. Sending it again can end the older ones, and fixing the parent's email address always does.
 
 ## Build and test
 - `source/version.json` holds the build name and label. `source/brand.json` and `source/icon.svg` hold the colour and logo.

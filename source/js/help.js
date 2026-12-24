@@ -15,7 +15,8 @@
       ['How does the waitlist work?', '<p>When a group is full, parents can join its waitlist. While anyone is waiting, new parents join behind them.</p>'],
       ['How do I offer a spot to someone waiting?', '<p>On <b>People</b>, tap <b>Waiting</b>, then the child, then <b>Offer the spot</b>. The parent gets an email with Yes and No buttons on their private page, and you can text them too. The spot is held for 48 hours. If nobody answers, the child goes back to the same place in line, and you can offer it to the next one.</p><p>If the group is full, the button adds one spot and offers that.</p>'],
       ['How do I take a child out of camp?', '<p>Open the child from <b>People</b> and tap <b>Take out of camp</b> at the bottom. The spot opens up. Their details stay under <b>Not coming</b>, so you can put them back.</p>'],
-      ['A parent lost their private link', '<p>Open the child from <b>People</b> and tap <b>Send their private link</b>. CampTally can email it, or you can text it yourself. It makes a new link. The old one still works too.</p>'],
+      ['A parent lost their private link', '<p>Open the child from <b>People</b> and tap <b>Send their private link</b>. CampTally can email it, or you can text it yourself. If an old link went to the wrong person, switch on <b>Stop their old links</b>. If the email address is wrong, you can fix it there too.</p>'],
+      ['Someone sent in made-up sign-ups', '<p>On <b>People</b>, tap <b>Delete sign-ups</b> at the bottom. Choose the last hour, tap <b>Choose all</b>, and switch off any real ones. Deleting them frees the spots. If it keeps happening, tap <b>Close sign-up</b> on the camp\'s page for a while.</p>'],
       ['Can a parent sign up brothers and sisters?', '<p>Yes, up to 8 kids on one form. A sibling discount can be set under <b>How parents pay</b>. The children are saved together or not at all.</p>'],
       ['Do parents get an email?', '<p>Yes, right after they sign up: the dates, place, what to bring, how to pay and a private link. If it couldn\'t be delivered, it says so on the child\'s page. Children\'s last names and health notes are never in an email.</p>'],
       ['A parent says the page showed an error', '<p>Ask them to tap the button again. The same form can\'t sign a child up twice.</p>']]],
@@ -40,7 +41,8 @@
       ['Does it work with no signal?', '<p>Yes, once the list has been opened that day. If the gym has no signal, open Camp day the evening before and tap <b>Save tomorrow\'s list</b>. Every tap is saved on the phone and sent when there is signal.</p>'],
       ['Can two of us check kids in at once?', '<p>Yes, each on your own phone. The phones catch up with each other about every 20 seconds. If you both tap the same child, the latest tap counts.</p>'],
       ['I tapped the wrong child', '<p>Tap <b>Undo</b> right after, or open the child and tap <b>Undo check-in</b> or <b>Undo sign-out</b>.</p>'],
-      ['How do I add a helper?', '<p>In <b>Settings</b>, tap <b>Helpers</b>, then <b>Add a helper</b>. Enter their email and choose what they can do: camp day, health notes or payments. They sign in with that email. You can change it or remove them any time.</p>']]],
+      ['How do I add a helper?', '<p>In <b>Settings</b>, tap <b>Helpers</b>, then <b>Add a helper</b>. Enter their email and choose what they can do: camp day, health notes or payments. They get an email, sign in with that address and say yes. Until then they see nothing. Without camp day they see names only, no phone numbers. You can change it or remove them any time.</p>'],
+      ['A club asked me to help', '<p>Sign in with the email address they used. The app asks if you want to help them. Nothing happens until you say yes. To stop later, go to <b>Settings</b> and tap <b>Leave this club</b>.</p>']]],
     ['tell', 'Emails and printing', [
       ['How do I email a group?', '<p>Open the camp and tap <b>Email parents</b>. Choose everyone, one group, who still owes or who is waiting. You see the message and how many get it before anything goes.</p>'],
       ['Can parents reply?', '<p>Yes. Replies go to the address set under <b>Your club</b> in Settings, or to your sign-in email.</p>'],
@@ -53,7 +55,7 @@
       ['Why is the top of the app blurry?', '<p>The icon was added with an older version. Take it off your Home Screen, open CampTally in Safari, reload the page, then add it again. You sign in again, and your camps are still there.</p>'],
       ['How do I get the newest version?', '<p>A banner shows when one is ready. You can also tap <b>Check for updates</b> in Settings.</p>'],
       ['How do I make the text bigger?', '<p>In <b>Settings</b>, under Look, choose Large or Largest.</p>'],
-      ['What does a backup hold?', '<p>All your camps, sign-ups, payments and signed waivers, without health notes or camp day check-ins. Restoring adds copies as drafts and never replaces anything. Keep the file private, because it has families\' details in it.</p>'],
+      ['What does a backup hold?', '<p>All your camps, sign-ups, payments and signed waivers, without health notes or camp day check-ins. Restoring adds copies as drafts and never replaces anything. Families from a backup file don\'t get your group emails. Keep the file private, because it has families\' details in it.</p>'],
       ['I lost my phone', '<p>Sign in on another phone, then go to <b>Settings</b>, <b>Sign out</b>, <b>Sign out on all phones</b>.</p>']]]
   ];
   const TAB = { camps: 'camps', people: 'signup', day: 'day', settings: 'app' }, H = { from: 'settings', open: null, q: '' };

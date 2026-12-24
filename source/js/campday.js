@@ -10,7 +10,9 @@
   const uid = () => (st().user || {}).id || null, id = (c, d) => org().id + '|' + c + '|' + d, can = () => !!(org() && org().perms.checkin);
   function save() { try { if (Object.keys(D.lists).length || D.ops.length) localStorage.setItem(KEY, JSON.stringify(D)); else localStorage.removeItem(KEY); full = false; } catch (e) { if (!full) toast('This phone is out of space, so taps can\'t be saved without signal.', 6000); full = true; } }
   /* the day is over: its names, numbers and notes go. Taps that were never sent stay until they are (the server takes them for 14 days) */
-  function tidy() { const t = U.today(), had = JSON.stringify([Object.keys(D.lists), D.ops.length]); if (D.uid !== uid()) D = { v: 1, uid: uid(), lists: {}, ops: [] }; for (const k in D.lists) if (D.lists[k].day < t) delete D.lists[k]; D.ops = D.ops.filter(o => o.day >= plus(t, -14)); if (JSON.stringify([Object.keys(D.lists), D.ops.length]) !== had) save(); }
+  function tidy() { const t = U.today(), had = JSON.stringify([Object.keys(D.lists), D.ops.length]); if (!st().token) D.lists = {}; else if (D.uid !== uid()) D = { v: 1, uid: uid(), lists: {}, ops: [] }; for (const k in D.lists) if (D.lists[k].day < t) delete D.lists[k]; D.ops = D.ops.filter(o => o.day >= plus(t, -14)); if (JSON.stringify([Object.keys(D.lists), D.ops.length]) === had) return false; save(); return true; }
+  /* health notes this person may no longer see */
+  function noNotes(o) { let n = 0; for (const k in D.lists) if (k.startsWith(o + '|')) D.lists[k].kids.forEach(x => { if (x.notes) { delete x.notes; n++; } }); if (n) save(); }
 
   const on = d => (st().camps || []).filter(c => c.start <= d && c.end >= d && !c.wiped).sort((a, b) => b.in - a.in);
   const today = () => on(U.today()), pick = () => { const l = today(); if (!l.some(c => c.id === camp)) camp = l.length ? l[0].id : null; return camp; };
@@ -26,7 +28,7 @@
     const o = org().id; try { const r = await api('GET', 'camps/' + c + '/day?day=' + day); off = false;
       if (r.kids) { const l = { camp: r.camp, groups: r.groups, kids: r.kids, marks: r.marks, list: r.list, day, at: Date.now() }; D.uid = uid(); D.lists[o + '|' + c + '|' + day] = l; why = null; save(); return l; }
       if (r.error === 'not_a_camp_day') { why = 'none'; return null; } if (r.error === 'not_found' || r.error === 'not_allowed') { lost(o, c); why = 'no'; return null; } why = 'busy'; return null;
-    } catch (e) { if (!st().token) return null; off = true; why = 'off'; return null; }
+    } catch (e) { if (!st().token || e.message === 'changed') return null; off = true; why = 'off'; return null; }
   }
   /* sends what is waiting, camp by camp, and brings back what the other phones did */
   async function sync(quiet) {
@@ -35,9 +37,9 @@
       for (const key of cs) {
         const [o, c] = key.split('|'), ops = mine.filter(x => x.org === o && x.camp === c), day = l && key === now ? l.day : ops[ops.length - 1].day, r = await api('POST', '/api/o/' + o + '/camps/' + c + '/day', { day, now: Date.now(), ops: ops.map(x => ({ k: x.k, f: x.f, v: x.v, who: x.who, at: x.at, day: x.day })) }); off = false;
         if (r.error === 'not_found' || r.error === 'not_allowed') { lost(o, c); if (A().view() === 'day') toast(ops.length ? 'You can\'t run this camp any more, so your last taps weren\'t saved.' : 'You can\'t run this camp any more.', 5000); why = 'no'; continue; }
-        if (!r.ok) { why = 'busy'; continue; } D.ops = D.ops.filter(x => !ops.includes(x)); const k = D.lists[o + '|' + c + '|' + day]; if (k) { k.marks = r.marks; k.at = Date.now(); if (k.list !== r.list) again = key === now; }
+        if (!r.ok) { why = 'busy'; continue; } D.ops = D.ops.filter(x => !ops.includes(x)); const k = D.lists[o + '|' + c + '|' + day]; if (k) { k.marks = r.marks; k.at = Date.now(); if (r.health === false) noNotes(o); if (k.list !== r.list || (r.health && k.kids.some(z => z.health && !z.notes))) again = key === now; }
       } save();
-    } catch (e) { if (st().token) off = true; } finally { sending = false; }
+    } catch (e) { if (st().token && e.message !== 'changed') off = true; } finally { sending = false; }
     if (again) await fetchDay(camp, U.today()); if (st().token) draw(); if (more || (!off && D.ops.some(o => !mine.includes(o)))) { more = false; await sync(true); }
   }
   let clk = 0;   // each tap is later than the one before it, even when the phone's clock is set back
@@ -103,23 +105,25 @@
   const call = (label, n) => '<a class="btn" href="tel:' + U.esc(digits(n)) + '">' + label + '</a>';
   function kidSheet(k) {
     const l = list(), x = kid(k), m = mark(l, k), s = state(m), n = x.notes, by = u => (u ? ' by ' + U.esc(u) : '');
-    sheet('<h3>' + U.esc(name(x)) + '</h3><p class="dim">' + U.esc(gname(l, x.group)) + ', age ' + U.age(x.dob, l.day) + '</p>' + (x.health ? '<div class="note hn"><b>Health notes</b><br>' + (!n ? 'There are notes. Ask the organizer if you need to see them.' : n.bad ? 'These notes can\'t be opened. Ask the parent.' : [n.a && '<b>Allergies:</b> ' + U.esc(n.a), n.h && U.esc(n.h)].filter(Boolean).join('<br>').replace(/\n/g, '<br>')) + '</div>' : '') +
+    sheet('<h3>' + U.esc(name(x)) + '</h3><p class="dim">' + U.esc(gname(l, x.group)) + ', age ' + U.age(x.dob, l.day) + '</p>' + (x.health ? '<div class="note hn"><b>Health notes</b><br>' + (!n || !org().perms.health ? 'There are notes. Ask the organizer if you need to see them.' : n.bad ? 'These notes can\'t be opened. Ask the parent.' : [n.a && '<b>Allergies:</b> ' + U.esc(n.a), n.h && U.esc(n.h)].filter(Boolean).join('<br>').replace(/\n/g, '<br>')) + '</div>' : '') +
       (m.i || m.o ? '<p>' + (m.i ? 'Checked in at <b>' + clock(m.i) + '</b>' + by(m.iu) + '.' : '') + (m.o ? ' Signed out at <b>' + clock(m.o) + '</b>' + (m.who ? ' with <b>' + U.esc(m.who) + '</b>' : '') + by(m.ou) + '.' : '') + '</p>' : '') +
       (s === 'come' ? '<button class="btn pri" id="dkIn">Check in</button>' : s === 'here' ? '<div class="row"><button class="btn" id="dkNo">Undo check-in</button><button class="btn pri" id="dkOut">Sign out</button></div>' : '<button class="btn" id="dkBack">Undo sign-out</button>') +
       '<div class="sec"><h4>Parent</h4><p><b>' + U.esc(x.parent.name) + '</b><br>' + U.esc(x.parent.phone) + '</p><div class="row">' + call('Call', x.parent.phone) + '<a class="btn" href="sms:' + U.esc(digits(x.parent.phone)) + '">Text</a></div></div>' + (x.ec ? '<div class="sec"><h4>Emergency contact</h4><p><b>' + U.esc(x.ec.name) + '</b>' + (x.ec.rel ? ', ' + U.esc(x.ec.rel) : '') + '<br>' + U.esc(x.ec.phone) + '</p>' + call('Call emergency contact', x.ec.phone) + '</div>' : '') + (x.pickup ? '<div class="sec"><h4>May pick up</h4><p>' + U.esc(x.pickup) + '</p></div>' : '') + '<p></p><button class="btn" data-close>Done</button>');
     const go = (i, f) => { if ($(i)) $(i).onclick = f; }; go('#dkIn', () => { closeSheet(); checkIn([k]); }); go('#dkNo', () => { closeSheet(); undo([k], 'i'); }); go('#dkOut', () => outSheet(k)); go('#dkBack', () => { closeSheet(); undo([k], 'o'); });
   }
   function outSheet(k) {
-    const l = list(), x = kid(k), sibs = l.kids.filter(y => y.id !== k && y.parent.name === x.parent.name && digits(y.parent.phone) === digits(x.parent.phone) && state(mark(l, y.id)) === 'here'), who = [x.parent.name].concat(x.ec && x.ec.name !== x.parent.name ? [x.ec.name] : []);
+    const l = list(), x = kid(k), sibs = l.kids.filter(y => y.id !== k && x.fam && y.fam === x.fam && state(mark(l, y.id)) === 'here'), who = [x.parent.name].concat(x.ec && x.ec.name !== x.parent.name ? [x.ec.name] : []);
     sheet('<h3>Who is picking up ' + U.esc(x.first) + '?</h3>' + (x.pickup ? '<div class="note"><b>May pick up:</b> ' + U.esc(x.pickup) + '</div>' : '') + sibs.map(y => F.sw('dsib' + y.id, U.esc(y.first) + ' is leaving too', false, U.esc(gname(l, y.group)))).join('') +
       '<div class="picks">' + who.map((w, i) => '<button class="btn" data-w="' + i + '"><span>' + U.esc(w) + ' <small>' + (i ? U.esc(x.ec.rel) || 'emergency contact' : 'parent') + '</small></span></button>').join('') + '<button class="btn" id="doOwn">Left on their own</button></div>' + F.text('doName', 'Someone else', '', { max: 80, ph: 'Their name', caps: 'words' }) + '<p></p><button class="btn pri" id="doGo">Sign out with this name</button>');
     const go = w => { const ids = [k].concat(sibs.filter(y => F.on('dsib' + y.id)).map(y => y.id)); closeSheet(); signOut(ids, w); seen(); };
     $$('[data-w]').forEach(b => { b.onclick = () => go(who[+b.dataset.w]); }); $('#doOwn').onclick = () => go('nobody (left on their own)'); $('#doGo').onclick = () => { const v = F.val('doName'); if (!v) return F.errs({ doName: 'Type who is picking up' }); go(v); };
   }
 
-  setInterval(() => { if (document.visibilityState !== 'visible' || !st().token || !org()) return; if (unsent() || (A().view() === 'day' && list())) sync(true); else if (A().view() === 'day' && pick() && off) wake(); }, 20000);
+  /* left open overnight, or brought back days later: what is over goes, whatever is on screen */
+  const old = () => { if (tidy() && st().token && org() && A().view() === 'day' && !CT.ui.isOpen()) A().render(); }; addEventListener('pageshow', old); document.addEventListener('visibilitychange', old);
+  setInterval(() => { old(); if (document.visibilityState !== 'visible' || !st().token || !org()) return; if (unsent() || (A().view() === 'day' && list())) sync(true); else if (A().view() === 'day' && pick() && off) wake(); }, 20000);
   addEventListener('online', () => { if (st().token && org()) wake(); });
-  CT.day = { html, mount, wake, home() { last = null; q = ''; mount.l = 0; /* tapping the tab always looks again */ }, key: () => camp || 'none', on: () => can() && today().some(c => c.in > 0), can, unsent, lost,
+  CT.day = { html, mount, wake, home() { last = null; q = ''; mount.l = 0; /* tapping the tab always looks again */ }, key: () => camp || 'none', on: () => can() && today().some(c => c.in > 0), can, unsent, lost, noNotes,
     /* another club on screen */ swap() { camp = null; q = grp = ''; show = 'come'; last = why = null; mount.l = 0; },
     /* signed out: the list always goes. When the server ended the sign-in, unsent taps wait for the same person to come back */
     signedOut(own) { camp = null; q = grp = ''; show = 'come'; last = why = null; mount.l = 0; D.lists = {}; if (own) D.ops = []; save(); }, tidy };

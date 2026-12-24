@@ -67,13 +67,18 @@ export async function call(site, method, p, body, token, ip) {
   const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {} j._status = r.status; j._text = t; return j;
 }
 export async function signIn(site, email) {
-  const s = await call(site, 'POST', '/api/auth/start', { email }), v = await call(site, 'POST', '/api/auth/verify', { email, code: s.devCode || site.box && /\d{6}/.exec(site.box.to(email).pop().text)[0], device: 'Test' });
+  const s = await call(site, 'POST', '/api/auth/start', { email }), v = await call(site, 'POST', '/api/auth/verify', { email, code: s.devCode || site.box && /\d{6}/.exec(site.box.to(email).pop().text)[0], id: s.id, device: 'Test' });
   if (!v.token) throw new Error('sign-in failed ' + s._text + v._text); return v;
 }
 export async function club(site, email, name) {
   const u = await signIn(site, email), o = await call(site, 'POST', '/api/orgs', { name, color: '#1d5fbf', payTo: 'pay@example.com' }, u.token);
   const base = '/api/o/' + o.org.id + '/';
   return { token: u.token, user: u.user, org: o.org, base, api: (m, p, b) => call(site, m, base + p, b, u.token) };
+}
+/* a helper who was asked and said yes */
+export async function join(site, c, email, perms) {
+  const r = await c.api('POST', 'team', { email, perms }), u = await signIn(site, email); if (!r.team || !u.invites || !u.invites.length) throw new Error('no invitation: ' + r._text + u._text);
+  for (const i of u.invites) await call(site, 'POST', '/api/me/invites', { id: i.id, yes: true }, u.token); return { token: u.token, user: u.user, api: (m, p, b) => call(site, m, c.base + p, b, u.token) };
 }
 export const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 export async function openCamp(c, over = {}, groups = [{ name: 'Ages 9 to 11', cap: 12, price: 12500, ageMin: 9, ageMax: 11 }], waiver = 'Made-up test waiver. Not legal text.') {
@@ -91,6 +96,12 @@ export function form(camp, kids, over = {}) {
     sign: { name: 'Robin Sample', rel: 'Parent', strokes: SIG } }, over);
 }
 export const signUp = (site, camp, f, ip) => call(site, 'POST', '/api/c/' + camp.slug + '/signup', f, null, ip);
+/* children on the waitlist: their groups are full while they join, and get their free spots back after (the organizer added spots) */
+export async function waitUp(site, camp, f) {
+  const db = site.DB._db, ids = [...new Set(f.kids.filter(k => k.wait).map(k => k.group))], was = ids.map(g => db.prepare('SELECT cap FROM cgroups WHERE id = ?').get(g).cap);
+  ids.forEach(g => db.prepare('UPDATE cgroups SET cap = taken + ? WHERE id = ?').run(f.kids.filter(k => k.group === g && !k.wait).length, g)); const r = await signUp(site, camp, f);
+  ids.forEach((g, i) => db.prepare('UPDATE cgroups SET cap = ? WHERE id = ?').run(was[i], g)); return r;
+}
 /* a stand-in for Cloudflare Email: keeps what was sent; fail(m) can give back an error code to throw */
 export function mailbox(site, fail) {
   const box = site.box = []; site.env.MAIL_FROM = 'hello@example.com';

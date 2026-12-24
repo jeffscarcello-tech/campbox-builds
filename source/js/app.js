@@ -14,12 +14,12 @@
     if (!s.token) { app.innerHTML = signInHtml(); return bindSignIn(); }
     if (!s.orgs.length) { app.innerHTML = firstHtml(); return bindFirst(); }
     if (view === 'day' && !CT.day.can()) view = 'camps'; const p = page[view](), key = view + ':' + (p.key ? p.key() : ''), om = $('#main'), keep = !top && om && render.k === key ? om.scrollTop : 0, nm = (s.user && s.user.name) || '';
-    app.innerHTML = '<div class="top">' + mark + '<h1>Camp<b>Tally</b></h1>' + (view === 'help' ? '' : '<button class="thelp" id="tHelp" aria-label="Help">?</button>') + '<button class="me" id="tMe" aria-label="You' + (nm ? ', ' + U.esc(nm) : '') + '">' + avatar(34) + (nm ? '<span class="nm">' + U.esc(nm) + '</span>' : '') + '</button></div><main class="main" id="main">' + p.html() + '</main><nav class="tabs" aria-label="Main">' +
+    app.innerHTML = '<div class="top">' + mark + '<h1>Camp<b>Tally</b></h1>' + (view === 'help' ? '' : '<button class="thelp" id="tHelp" aria-label="Help">?</button>') + '<button class="me" id="tMe" aria-label="You' + (nm ? ', ' + U.esc(nm) : '') + '">' + avatar(34) + (nm ? '<span class="nm">' + U.esc(nm) + '</span>' : '') + '</button></div><main class="main" id="main">' + (view === 'settings' || (view === 'camps' && CT.camps.key() === 'list') ? invHtml() : '') + p.html() + '</main><nav class="tabs" aria-label="Main">' +
       TABS.filter(t => t[0] !== 'day' || CT.day.can()).map(t => '<button class="tab" data-v="' + t[0] + '" aria-current="' + (view === t[0]) + '">' + ICON[t[0]] + '<span>' + t[1] + '</span></button>').join('') + '</nav>';
     $$('.tab', app).forEach(b => { b.onclick = () => { const q = page[b.dataset.v](); if (q.home) q.home(); go(b.dataset.v); }; });
     if ($('#tHelp')) $('#tHelp').onclick = () => CT.help.open(view);
     $('#tMe').onclick = () => CT.settings.you();
-    p.mount($('#main')); render.k = key; if (keep) $('#main').scrollTop = keep;
+    p.mount($('#main')); bindInv(); render.k = key; if (keep) $('#main').scrollTop = keep;
   }
   const avatar = () => { const u = st().user || {}; return CT.avatar.av(u.name || u.email || '?', '#ffc83d', u.look); };
   function go(v) { view = v; render(true); }
@@ -28,28 +28,46 @@
   const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + ')</p>';
   const hero = t => '<div class="logo"><img src="/icon.svg?v=' + APP.build + '" alt=""><h1>Camp<b>Tally</b></h1><p>' + t + '</p></div>';
   const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button></div>' + foot() + '</main>';
+  /* a number this phone makes up once and keeps, also after signing out: the server knows a phone that signed in before by it, so
+     strangers guessing codes can't lock its owner out. It says nothing about who it is */
+  let devN = null; const dev = () => { if (devN) return devN; try { devN = localStorage.getItem('ct_dev'); } catch (e) {} if (!/^[a-f0-9]{48}$/.test(devN || '')) { devN = U.hex(24); try { localStorage.setItem('ct_dev', devN); } catch (e) {} } return devN; };
   function bindSignIn() {
-    let email = ''; const err = (id, m) => F.errs(m ? { [id]: m } : {});
+    let email = '', ask = null; const err = (id, m) => F.errs(m ? { [id]: m } : {});
     const start = () => { email = $('#siEmail').value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('siEmail', 'Check your email address.'); err();
-      busy($('#siGo'), async () => { const r = await U.fetchJson('/api/auth/start', { method: 'POST', body: { email } }); if (r.ok) return code(r.devCode); err('siEmail', { slow_down: 'Too many tries. Wait a little and try again.', email_not_set_up: 'Email is not set up on this site yet.', mail_failed: 'The email could not be sent. Try again.', bad_email: 'Check your email address.' }[r.error] || 'Could not start. Try again.'); }); };
-    const code = dev => {
-      $('#siBox').innerHTML = '<h2>Enter your code</h2>' + (dev ? '<div class="note">Test site: no email was sent. Your code is <b>' + U.esc(dev) + '</b></div>' : '<p>We emailed a 6-digit code to <b>' + U.esc(email) + '</b>. It works for 10 minutes.</p>') + F.text('siCode', '6-digit code', '', { mode: 'numeric', ac: 'one-time-code', max: 6, ph: '123456' }) + '<p></p><button class="btn pri" id="siVer">Sign in</button><button class="btn" id="siBack">Use a different email</button>';
+      busy($('#siGo'), async () => { const r = await U.fetchJson('/api/auth/start', { method: 'POST', body: { email, dev: dev() } }); if (r.ok) { ask = r.id; return code(r.devCode); } err('siEmail', { slow_down: 'Too many tries. Wait a little and try again.', email_not_set_up: 'Email is not set up on this site yet.', mail_failed: 'The email could not be sent. Try again.', bad_email: 'Check your email address.' }[r.error] || 'Could not start. Try again.'); }); };
+    const code = shown => {
+      $('#siBox').innerHTML = '<h2>Enter your code</h2>' + (shown ? '<div class="note">Test site: no email was sent. Your code is <b>' + U.esc(shown) + '</b></div>' : '<p>We emailed a 6-digit code to <b>' + U.esc(email) + '</b>. It works for 10 minutes.</p>') + F.text('siCode', '6-digit code', '', { mode: 'numeric', ac: 'one-time-code', max: 6, ph: '123456' }) + '<p></p><button class="btn pri" id="siVer">Sign in</button><button class="btn" id="siBack">Use a different email</button>';
       $('#siBack').onclick = () => render(true); $('#siVer').onclick = verify; $('#siCode').oninput = e => { if (/^\d{6}$/.test(e.target.value)) verify(); }; $('#siCode').focus();
     };
     const verify = () => { const c = $('#siCode').value.trim(); if (!/^\d{6}$/.test(c)) return err('siCode', 'Enter the 6 digits.'); err();
-      busy($('#siVer'), async () => { const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; save(); opening(); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
+      busy($('#siVer'), async () => { await sayBye(); const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, id: ask, dev: dev(), device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; s.invites = r.invites || []; save(); opening(); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
     $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
   }
   /* on a camp day, camp day is what people open the app for */
   function opening() { go(CT.day.on() ? 'day' : 'camps'); toDay(); }
   function toDay() { if (!CT.day.on() && org() && !st().camps) CT.camps.reload().then(() => { if (view === 'camps' && CT.day.on() && !CT.ui.isOpen() && CT.camps.key() === 'list') go('day'); }).catch(() => {}); }
-  function signedOut(quiet) { const had = st().token; CT.day.signedOut(quiet); CT.ui.reset(); CT.camps.forget(); CT.people.forget(); closeSheet(); view = 'camps'; render(true); if (had && !quiet) toast('You were signed out. Sign in again.', 4000); }
+  /* signing out clears this phone first, with or without signal. The server is told right after, or when there is signal again */
+  let byes = []; try { const l = JSON.parse(localStorage.getItem('ct_bye')); if (Array.isArray(l)) byes = l; } catch (e) {} let bying = null;
+  const keepByes = () => { try { if (byes.length) localStorage.setItem('ct_bye', JSON.stringify(byes)); else localStorage.removeItem('ct_bye'); } catch (e) {} };
+  const sayBye = () => bying || (bying = (async () => { try { while (byes.length) { const [t, all] = byes[0], r = await U.fetchJson('/api/auth/logout', { method: 'POST', body: { all } }, t); if (!r.ok) break; byes.shift(); keepByes(); } } catch (e) {} })().then(() => { bying = null; }));
+  function leave(all) { if (st().token) { byes.push([st().token, !!all]); keepByes(); } signedOut(true); sayBye(); }
+  const clearForms = () => { try { Object.keys(sessionStorage).filter(k => k.startsWith('ct_form_')).forEach(k => sessionStorage.removeItem(k)); } catch (e) {} };
+  function signedOut(quiet) { const had = st().token; ownClub = false; clearForms(); CT.day.signedOut(quiet); CT.ui.reset(); CT.camps.forget(); CT.people.forget(); closeSheet(); view = 'camps'; render(true); if (had && !quiet) toast('You were signed out. Sign in again.', 4000); }
+
+  /* ---------- asked to help: nothing of that club opens before a yes ---------- */
+  const CAN = { checkin: 'camp day', health: 'health notes', pay: 'payments' }, invites = () => st().invites || [];
+  const invHtml = first => invites().map(i => { const c = Object.keys(CAN).filter(k => i.perms[k]).map(k => CAN[k]); return '<div class="card inv"><div class="ch"><h2>' + U.esc(i.club) + ' asked you to help</h2></div><p>You would see their camps and who is signed up' + (c.length ? ', and help with ' + U.and(c) : '') + '. You can leave any time.</p><div class="row"><button class="btn" data-no="' + i.id + '">No thanks</button><button class="btn' + (first ? ' pri' : '') + '" data-yes="' + i.id + '">Yes, help them</button></div></div>'; }).join('');
+  function bindInv() {
+    const say = (id, yes, b) => busy(b, async () => { const i = invites().find(x => x.id === id), none = !st().orgs.length, r = await api('POST', '/api/me/invites', { id, yes }); if (r.error === 'not_found') { closeSheet(); await refreshMe(true); return toast('They took that invitation back.', 4000); } if (!r.ok) return toast(msg(r)); closeSheet(); setClubs(r); if (none && r.orgs.length) opening(); else render(); toast(!yes ? 'Thanks for telling them' : none ? 'You are in' : 'You are helping ' + i.club + ' now. Switch clubs in Settings.', 5000); });
+    $$('[data-yes]').forEach(b => { b.onclick = () => say(b.dataset.yes, true, b); }); $$('[data-no]').forEach(b => { b.onclick = () => CT.ui.ask('Say no?', U.esc(invites().find(x => x.id === b.dataset.no).club) + ' can ask you again later.', 'Say no', k => say(b.dataset.no, false, k)); });
+  }
 
   /* ---------- the first club ---------- */
-  const firstHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>';
+  let ownClub = false;
+  const firstHtml = () => (invites().length && !ownClub ? '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('You are signed in.') + invHtml(true) + '<button class="btn" id="fcOwn">Start my own club instead</button><button class="btn" id="fcOut">Sign out</button>' + foot() + '</main>' : '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + invHtml() + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>');
   function bindFirst() {
+    bindInv(); $('#fcOut').onclick = () => leave(false); if ($('#fcOwn')) { $('#fcOwn').onclick = () => { ownClub = true; render(true); }; return; }
     CT.ui.wireForm($('#main')); const read = CT.settings.bindClub($('#main'), { logo: null, color: '#1d5fbf' });
-    $('#fcOut').onclick = () => { U.fetchJson('/api/auth/logout', { method: 'POST', body: {} }, st().token).catch(() => {}); signedOut(true); };
     $('#fcGo').onclick = () => busy($('#fcGo'), async () => { const r = await api('POST', '/api/orgs', read()); if (r.error === 'check') return F.errs(r.fields, CT.settings.CLUB); if (!r.ok) return toast(msg(r)); const s = st(); s.orgs.push(r.org); s.org = r.org.id; save(); go('camps'); });
   }
 
@@ -93,19 +111,24 @@
   /* what this person may do can change while the app is open: another helper added, a switch turned off, a club left */
   let lastMe = 0;
   function refreshMe(now) {
-    if (!st().token || (!now && Date.now() - lastMe < 30000)) return Promise.resolve(); lastMe = Date.now();
-    return U.fetchJson('/api/me', {}, st().token).then(r => { if (r._status === 401) return signedOut(); if (!r.user || !st().token) return; const s = st(), was = JSON.stringify([s.user, s.orgs]), old = s.org; s.orgs.filter(o => !r.orgs.some(x => x.id === o.id && x.perms.checkin)).forEach(o => CT.day.lost(o.id)); s.user = r.user; s.orgs = r.orgs; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; if (s.org !== old) clubChanged(); save(); if (JSON.stringify([s.user, s.orgs]) !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+    if (!st().token || (!now && Date.now() - lastMe < 30000)) return Promise.resolve(); lastMe = Date.now(); const t = st().token;
+    return U.fetchJson('/api/me', {}, t).then(r => { if (st().token !== t) return; if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), look = () => JSON.stringify([s.user, s.orgs, s.invites]), was = look(); s.user = r.user; setClubs(r); if (look() !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+  }
+  /* the clubs and what may be done in each, from the server. What is no longer allowed leaves the phone at once */
+  function setClubs(r) {
+    const s = st(), old = s.org, now = id => (r.orgs.find(x => x.id === id) || { perms: {} }).perms; if (s.orgs.some(o => o.perms.health && !now(o.id).health)) closeSheet();
+    s.orgs.filter(o => !now(o.id).checkin).forEach(o => CT.day.lost(o.id)); r.orgs.filter(o => !o.perms.health).forEach(o => CT.day.noNotes(o.id)); s.orgs = r.orgs; s.invites = r.invites || []; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; if (s.org !== old) clubChanged(); save();
   }
   /* another club on screen: nothing of the last one stays in memory */
   function clubChanged() { const s = st(); s.camps = null; s.detail = {}; CT.camps.forget(); CT.people.forget(); CT.day.swap(); view = 'camps'; }
 
-  CT.app = { clubChanged, refreshMe, APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
+  CT.app = { clubChanged, refreshMe, setClubs, leave, APP, render, go, view: () => view, avatar, signedOut, reportSheet, reportInfo, reportUrl, checkButton, quietCheck, liveBuild, device };
   CT.start = () => {
     const c = /[?&]camp=(c[a-f0-9]{16})/.exec(location.search); if (c) { CT.camps.show(c[1]); history.replaceState(null, '', '/'); }
     CT.day.tidy(); if (st().token && !c && CT.day.on()) view = 'day'; render(true); if (!c) toDay(); afterReload();
-    refreshMe();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); refreshMe(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
-    addEventListener('online', quietCheck); setTimeout(quietCheck, 2500);
+    refreshMe(); sayBye();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { quietCheck(); sayBye(); refreshMe(); if (st().token && org() && !CT.ui.isOpen() && page[view]().wake) page[view]().wake(); } });
+    addEventListener('online', () => { quietCheck(); sayBye(); }); setTimeout(quietCheck, 2500);
     if ('serviceWorker' in navigator) { navigator.serviceWorker.addEventListener('controllerchange', quietCheck); navigator.serviceWorker.register('/sw.js').catch(() => {}); }
     window.__CT = { APP, st, view: () => view, go };
   };

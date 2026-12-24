@@ -89,6 +89,6 @@
   CT.signedRecord = (d, s, no) => {
     d.need(118); const M = d.M, y = d.y, R = d.W - M - 190; d.text(M, y + 12, (no ? no + '. ' : '') + s.name + ' (' + s.rel + ')', 11, { b: 1, max: R - M - 10 }); let yy = y + 27; const row = t => { for (const l of d.wrap(t, 9.5, R - M - 10).slice(0, 4)) { d.text(M, yy, l, 9.5); yy += 13; } };
     row('Signed for: ' + s.kids.join(', ')); row('On ' + U.when(s.at)); if (s.typed) row('Signed by typing their name.'); if (s.restored) row('Restored from a backup file, so it isn\'t the original record.');
-    if (!s.typed && s.strokes && s.strokes.length) { const k = 0.19; d.ink(s.strokes.map(l => (l.length === 1 ? [l[0], l[0]] : l).map(p => [R + p[0] * k, y + 4 + p[1] * k])), 1.4); } d.line(R, y + 82, R + 190, y + 82); d.y = Math.max(yy, y + 90) + 4; d.line(M, d.y, d.W - M, d.y); d.y += 8;
+    if (!s.typed && s.strokes && s.strokes.length) { const k = 0.19; d.ink(s.strokes.map(l => (l.length === 1 ? [l[0], l[0]] : l).map(p => [R + Math.max(0, Math.min(1000, +p[0] || 0)) * k, y + 4 + Math.max(0, Math.min(400, +p[1] || 0)) * k])), 1.4); } d.line(R, y + 82, R + 190, y + 82); d.y = Math.max(yy, y + 90) + 4; d.line(M, d.y, d.W - M, d.y); d.y += 8;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const U = CT.u, KEY = 'ct_state', $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-  const fresh = () => ({ v: 1, token: null, user: null, orgs: [], org: null, theme: 'auto', text: '', payHow: 'etransfer', camps: null, detail: {}, updSeen: null, updTo: null, updTries: 0 });
+  const fresh = () => ({ v: 1, token: null, user: null, orgs: [], org: null, invites: [], theme: 'auto', text: '', payHow: 'etransfer', camps: null, detail: {}, updSeen: null, updTo: null, updTries: 0 });
   let st = fresh(); try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) st = Object.assign(fresh(), s); } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 
@@ -71,10 +71,11 @@
   /* a red message goes away as soon as its box is changed */
   document.addEventListener('input', e => { const m = e.target.id && $('#' + e.target.id + 'E'); if (m && e.target.getAttribute('aria-invalid')) { m.textContent = ''; e.target.removeAttribute('aria-invalid'); } });
   /* runs a tap that talks to the server: one at a time, with the button resting meanwhile */
-  async function busy(btn, fn) { if (btn.disabled) return; btn.disabled = true; try { return await fn(); } catch (e) { toast(navigator.onLine ? 'No answer from the server. Try again.' : 'No connection. Try again when you have signal.', 4000); } finally { btn.disabled = false; } }
+  async function busy(btn, fn) { if (btn.disabled) return; btn.disabled = true; try { return await fn(); } catch (e) { if (/^(changed|signed_out)$/.test(e.message)) return; toast(navigator.onLine ? 'No answer from the server. Try again.' : 'No connection. Try again when you have signal.', 4000); } finally { btn.disabled = false; } }
   const org = () => st.orgs.find(o => o.id === st.org) || st.orgs[0] || null;
-  /* the organizer API of the club on screen. A sign-in that has ended goes back to the sign-in page */
-  async function api(method, path, body) { const r = await U.fetchJson(path[0] === '/' ? path : '/api/o/' + org().id + '/' + path, { method, body }, st.token); if (r._status === 401 && r.error === 'signed_out') { CT.app.signedOut(); throw new Error('signed_out'); } return r; }
+  /* the organizer API of the club on screen. A sign-in that has ended goes back to the sign-in page. An answer that comes after
+     signing out, or after switching clubs, is dropped here ("changed"), so nothing of it reaches the screen or the phone */
+  async function api(method, path, body) { const club = path[0] !== '/' && org().id, t = st.token, r = await U.fetchJson(club ? '/api/o/' + club + '/' + path : path, { method, body }, t); if (st.token !== t || (club && (org() || {}).id !== club)) throw new Error('changed'); if (r._status === 401 && r.error === 'signed_out') { CT.app.signedOut(); throw new Error('signed_out'); } return r; }
   const MSG = { slow_down: 'Too many tries. Wait a little and try again.', not_allowed: 'Only the organizer can do that.', too_many: 'That is as many as fit.', not_found: 'That is not there any more.', server: 'Something went wrong. Try again.', too_big: 'That is too big.' };
   const msg = r => MSG[r.error] || 'Something went wrong. Try again.';
   CT.ui = { oldIcon, $, $$, st: () => st, reset() { const keep = { theme: st.theme, text: st.text }; st = Object.assign(fresh(), keep); save(); }, save, applyTheme, toast, sheet, closeSheet, isOpen, ask, F, wireForm, busy, org, api, msg, download: U.download };

@@ -24,10 +24,14 @@
   /* ---------- the form ---------- */
   const kid = last => ({ first: '', last: last || '', dob: '', group: '', wait: false, allergies: '', health: '', answers: {} });
   const fresh = () => ({ once: U.hex(16), kids: [kid()], parent: { name: '', email: '', phone: '' }, ec: { name: '', phone: '', rel: '' }, pickup: '', sign: { name: '', rel: '', typed: false, strokes: [] } });
-  /* kept until the tab closes, so a reload loses nothing. Health notes and the signature are never kept: the boxes say so instead */
-  function keep() { if (pre) return; try { sessionStorage.setItem(KEY, JSON.stringify(Object.assign({}, S, { kids: S.kids.map(k => Object.assign({}, k, { allergies: '', health: '', lost: k.lost || !!(k.allergies || k.health) })), sign: Object.assign({}, S.sign, { strokes: [] }) }))); } catch (e) {} }
-  function draft() { try { const d = JSON.parse(sessionStorage.getItem(KEY)); if (d && /^[a-f0-9]{32}$/.test(d.once) && Array.isArray(d.kids) && d.kids.length) return d; } catch (e) {} return null; }
+  /* kept for half an hour in this tab, so a reload loses nothing. Not on the organizer's phone, which goes from parent to parent.
+     Health notes and the signature are never kept: the boxes say so instead */
+  function keep() { if (pre || own) return; try { sessionStorage.setItem(KEY, JSON.stringify(Object.assign({}, S, { kept: Date.now(), kids: S.kids.map(k => Object.assign({}, k, { allergies: '', health: '', lost: k.lost || !!(k.allergies || k.health) })), sign: Object.assign({}, S.sign, { strokes: [] }) }))); } catch (e) {} }
+  function draft() { if (pre || own) return null; try { const d = JSON.parse(sessionStorage.getItem(KEY)); if (d && !(Date.now() - d.kept < 1800000)) forget(); else if (d && /^[a-f0-9]{32}$/.test(d.once) && Array.isArray(d.kids) && d.kids.length) return d; } catch (e) {} return null; }
   const forget = () => { try { sessionStorage.removeItem(KEY); } catch (e) {} };
+
+  /* the organizer's camp day list, left on this phone from a day that is over, goes when any page of ours opens */
+  try { const d = JSON.parse(localStorage.getItem('ct_day')), t = U.today(), ks = d ? Object.keys(d.lists) : [], old = ks.filter(k => d.lists[k].day < t); if (old.length) { old.forEach(k => { delete d.lists[k]; }); if (old.length < ks.length || d.ops.length) localStorage.setItem('ct_day', JSON.stringify(d)); else localStorage.removeItem('ct_day'); } } catch (e) {}
 
   const id = k => k.replace(/\./g, '_');
   function box(k, label, v, o) {
@@ -90,8 +94,8 @@
     const svg = $('#sigPad svg'); let line = null, el = null, pid = null;
     const at = e => { const r = svg.getBoundingClientRect(); return [Math.max(0, Math.min(1000, Math.round((e.clientX - r.left) / r.width * 1000))), Math.max(0, Math.min(400, Math.round((e.clientY - r.top) / r.height * 400)))]; };
     const count = () => s.strokes.reduce((t, l) => t + l.length, 0), paint = () => el.setAttribute('points', (line.length === 1 ? [line[0], line[0]] : line).map(p => p.join(',')).join(' '));
-    svg.onpointerdown = e => { if (pid !== null || s.strokes.length >= 80 || count() >= 3900) return; e.preventDefault(); pid = e.pointerId; try { svg.setPointerCapture(pid); } catch (x) {} if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); line = [at(e)]; s.strokes.push(line); el = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); for (const [k, v] of [['fill', 'none'], ['stroke', '#14213d'], ['stroke-width', 7], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) el.setAttribute(k, v); svg.appendChild(el); paint(); };
-    svg.onpointermove = e => { if (e.pointerId !== pid || !line) return; for (const x of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).concat(e)) { const p = at(x), l = line[line.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 5 && count() < 3900) line.push(p); } paint(); };
+    svg.onpointerdown = e => { if (pid !== null || s.strokes.length >= 80 || count() >= 1900) return; e.preventDefault(); pid = e.pointerId; try { svg.setPointerCapture(pid); } catch (x) {} if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); line = [at(e)]; s.strokes.push(line); el = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); for (const [k, v] of [['fill', 'none'], ['stroke', '#14213d'], ['stroke-width', 7], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) el.setAttribute(k, v); svg.appendChild(el); paint(); };
+    svg.onpointermove = e => { if (e.pointerId !== pid || !line) return; for (const x of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).concat(e)) { const p = at(x), l = line[line.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= 5 && count() < 1900) line.push(p); } paint(); };
     svg.onpointerup = svg.onpointercancel = e => { if (e.pointerId !== pid) return; pid = line = null; $('#sign_strokesE').textContent = ''; $('#sigPad').removeAttribute('aria-invalid'); progress(); };
   }
   const drawn = () => S.sign.typed || S.sign.strokes.reduce((t, l) => t + l.length, 0) >= 5;
@@ -123,6 +127,9 @@
     if (!r || r._status >= 500 && r.error !== 'not_set_up') return say('<b>We couldn\'t tell if that went through.</b> Nothing is lost: tap the button again when you have signal. You won\'t be signed up twice.');
     if (r.error === 'check') return errors(r.fields);
     if (r.error === 'full') { camp.groups.forEach(g => { if (r.left[g.id] !== undefined) g.left = r.left[g.id]; }); const e = {}, names = []; S.kids.forEach((k, i) => { if (!k.wait && r.groups.includes(k.group)) { e['kid' + i + '.group'] = 'Choose another group, or the waitlist'; if (!names.includes(group(k.group).name)) names.push(group(k.group).name); k.group = ''; } }); drawKids(); errors(e); keep(); return say('<b>' + names.map(esc).join(' and ') + ' just filled up.</b> Nobody was signed up yet, and nothing you typed is lost. Choose another group or join the waitlist.'); }
+    if (r.error === 'not_full') { camp.groups.forEach(g => { if (r.left[g.id] !== undefined) g.left = r.left[g.id]; }); settle(); drawKids(); keep(); return say('<b>There is a spot after all in ' + U.and(r.groups.map(g => esc((group(g) || {}).name || 'that group'))) + '.</b> Nothing was sent yet. Tap the button to take it.'); }
+    if (r.error === 'line_full') { const e = {}; S.kids.forEach((k, i) => { if (k.wait && r.groups.includes(k.group)) { e['kid' + i + '.group'] = 'Choose another group'; k.group = ''; k.wait = false; } }); drawKids(); errors(e); keep(); return say('<b>That waitlist is full too.</b> Nobody was signed up, and nothing you typed is lost. Choose another group.' + (camp.contact ? ' Questions? ' + contact(camp.contact) : '')); }
+    if (r.error === 'camp_full') return say('<b>This camp can\'t take any more sign-ups,</b> so this wasn\'t sent.' + (camp.contact ? ' Questions? ' + contact(camp.contact) : ''));
     if (r.error === 'waiver_changed') { camp.waiver = r.waiver; S.sign.strokes = []; S.sign.typed = false; form(); if (camp.waiver) { say('<b>The waiver was changed while you were filling this in.</b> Read it again and sign.'); $('#wvCard').scrollIntoView({ block: 'start' }); toast('The waiver has changed. Please read it again.', 6000); } else say('<b>The waiver was taken off this camp.</b> Tap the button again.'); return; }
     if (r.error === 'blocked') { $('#website').value = ''; return say('Something on your phone filled in a hidden box, so this wasn\'t sent. It is empty again now. Tap the button once more.'); }
     if (r.error === 'closed' || r.error === 'not_found') return say('<b>Sign-up has closed,</b> so this wasn\'t sent.' + (camp.contact ? ' Questions? ' + contact(camp.contact) : ''));
@@ -166,7 +173,9 @@
     if (r.error && saved) return later(already); if (r.error) return plain(r.error === 'slow_down' ? 'Busy' : 'This link doesn\'t work', r.error === 'slow_down' ? 'Too many tries. Wait a few minutes.' : 'Check that you have the whole link, or ask the organizer for a new one.', r.error === 'slow_down');
     if (url[1] === 'p') return status(r, already);
     club = r.club; camp = r.camp; if (own && mine()) bar('Real sign-up page', own); if (!pre && draft() === null && (camp.status !== 'open' || r.over)) return closed(r.over);
-    S = draft() || fresh(); S.kids.forEach((k, i) => { const g = group(k.group); if (!g || (!k.wait && leftFor(g, i) <= 0)) { k.group = ''; k.wait = false; } }); settle(); form(); if (pre) bar('Preview only', pre[2]);
+    const go = d => { S = d; S.kids.forEach((k, i) => { const g = group(k.group); if (!g || (!k.wait && leftFor(g, i) <= 0)) { k.group = ''; k.wait = false; } }); settle(); form(); }, d = draft(); if (pre) bar('Preview only', pre[2]); if (!d) return go(fresh());
+    /* it may be someone else's: asked first, without a name */
+    head(camp.name); $('#page').innerHTML = '<div class="card"><h2>Continue the form you started?</h2><p>A sign-up was started here a little while ago and not sent. If it wasn\'t you, start a new one and that one is deleted.</p><button class="btn pri" id="dfGo">Continue</button><button class="btn" id="dfNew">Start a new form</button></div>' + by; $('#dfGo').onclick = () => { go(d); scrollTo(0, 0); }; $('#dfNew').onclick = () => { forget(); go(fresh()); scrollTo(0, 0); };
   }
   /* only the organizer gets the bar at the top, with a way back into the app */
   const mine = () => { try { return !!JSON.parse(localStorage.getItem('ct_state')).token; } catch (e) { return false; } };

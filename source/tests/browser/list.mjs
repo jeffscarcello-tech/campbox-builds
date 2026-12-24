@@ -1,10 +1,10 @@
 // Stage 2 by tapping the real pages: marking paid, part payments, taking out, offering a spot, the parent's answer, and the Excel file.
 // Run: node source/tests/browser/list.mjs [money, waitlist or excel]
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
-import { chromium, site, phone, tally, buildTo, TMP } from '../kit.mjs'; import { club, openCamp, form, signUp, day } from '../harness.mjs'; import { coach } from './views.mjs';
+import { chromium, site, phone, tally, buildTo, TMP } from '../kit.mjs'; import { club, openCamp, form, waitUp, day } from '../harness.mjs'; import { coach } from './views.mjs';
 const only = process.argv[2], T = tally('list'), b = await chromium.launch(), parts = [], part = (n, f) => parts.push([n, f]);
 const who = n => ({ parent: { name: n, email: n.split(' ')[0].toLowerCase() + '@example.com', phone: '204 555 0100' } });
-async function start(groups, sib = 1500) { const s = await site(buildTo('main')), c = await club(s, 'coach@example.com', 'Riverside Volleyball Club'), camp = await openCamp(c, { sib }, groups), add = async (kids, parent) => { const r = await signUp(s, camp, form(camp, kids, who(parent))); if (!r.ok) throw new Error(r._text); return r.token; }; return { s, c, camp, add, one: (q, ...a) => s.DB._db.prepare(q).get(...a) }; }
+async function start(groups, sib = 1500) { const s = await site(buildTo('main')), c = await club(s, 'coach@example.com', 'Riverside Volleyball Club'), camp = await openCamp(c, { sib }, groups), add = async (kids, parent) => { const r = await waitUp(s, camp, form(camp, kids, who(parent))); if (!r.ok) throw new Error(r._text); return r.token; }; return { s, c, camp, add, one: (q, ...a) => s.DB._db.prepare(q).get(...a) }; }
 const people = async pg => { await pg.click('.tab[data-v=people]'); await pg.waitForSelector('[data-p]'); }, row = (pg, n) => pg.locator('.item.pr', { hasText: n }), has = (pg, sel, re) => pg.waitForFunction(([q, r]) => new RegExp(r).test((document.querySelector(q) || {}).innerText || ''), [sel, re.source]).then(() => true, () => false), counts = pg => pg.$$eval('[data-show]', l => l.map(e => e.innerText.replace(/\s+/g, ' ')).join(', '));
 
 part('money', async () => {

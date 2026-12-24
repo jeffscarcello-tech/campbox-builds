@@ -18,7 +18,7 @@ export async function phone(browser, s, o = {}) {
   pg.errs = errs; pg.ctx = ctx; pg.go = p => pg.goto(s.url + p); pg.txt = sel => pg.locator(sel).first().innerText(); pg.toast = () => pg.locator('#toast').innerText();
   pg.shot = n => pg.screenshot({ path: path.join(shots, n + '.png'), fullPage: !!o.full }); return pg;
 }
-export async function signInUi(pg, email) { await pg.go('/'); await pg.fill('#siEmail', email); await pg.click('#siGo'); const code = (await pg.txt('#siBox .note b')).trim(); await pg.fill('#siCode', code); await pg.waitForSelector('#fcGo, .tabs'); }
+export async function signInUi(pg, email) { await pg.go('/'); await pg.fill('#siEmail', email); await pg.click('#siGo'); const code = (await pg.txt('#siBox .note b')).trim(); await pg.fill('#siCode', code); await pg.waitForSelector('#fcGo, .tabs, .inv'); }
 export async function draw(pg) { const p = pg.locator('#sigPad svg'); await p.scrollIntoViewIfNeeded(); const b = await p.boundingBox(); await pg.mouse.move(b.x + 30, b.y + 50); await pg.mouse.down(); for (let i = 1; i <= 12; i++) await pg.mouse.move(b.x + 30 + i * 16, b.y + 50 + (i % 2 ? 24 : -14)); await pg.mouse.up(); }
 /* fills the parent form for one made-up family */
 export async function fillForm(pg, camp, kids = [{ first: 'Avery', last: 'Sample', dob: '2017-05-04' }]) {
