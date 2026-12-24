@@ -30,6 +30,16 @@ export function fakeGithub(files) {
   };
   return () => { globalThis.fetch = real; };
 }
+/* a stand-in for Cloudflare's bot check (Turnstile). answer(pass, asked) gives what Cloudflare would say, or throws when it is down. A pass works once, like the real one */
+export function botCheck(site, answer) {
+  const real = globalThis.fetch, asked = [], used = new Set(); site.env.TURNSTILE_SITEKEY = 'test-site-key'; site.env.TURNSTILE_SECRET = 'test-secret';
+  globalThis.fetch = async (u, o) => {
+    if (String(u) !== 'https://challenges.cloudflare.com/turnstile/v0/siteverify') return real(u, o);
+    const q = Object.fromEntries(new URLSearchParams(String(o.body))); asked.push(q); const a = answer ? await answer(q.response, asked) : null; if (a) return new Response(typeof a === 'string' ? a : JSON.stringify(a), { status: typeof a === 'string' ? 500 : 200 });
+    if (!/^good/.test(q.response) || used.has(q.response)) return new Response(JSON.stringify({ success: false, 'error-codes': [used.has(q.response) ? 'timeout-or-duplicate' : 'invalid-input-response'] })); used.add(q.response); return new Response(JSON.stringify({ success: true, hostname: new URL(site.env.SITE_URL).hostname, action: 'signup' }));
+  };
+  return { asked, undo: () => { globalThis.fetch = real; } };
+}
 export const HEALTH_KEY = Buffer.alloc(32, 7).toString('base64');   // made up, for tests only
 export async function startSite(opts = {}) {
   let loader = await load('loader.js'); const DB = makeD1(), site = { mails: [], down: false, dropReply: 0, cut: {} };

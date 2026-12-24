@@ -25,7 +25,7 @@
   function go(v) { view = v; render(true); }
 
   /* ---------- sign-in ---------- */
-  const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + ')</p>';
+  const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + '). <a id="fPriv" href="/privacy" target="_blank" rel="noopener" style="color:inherit">Privacy</a></p>';
   const hero = t => '<div class="logo"><img src="/icon.svg?v=' + APP.build + '" alt=""><h1>Camp<b>Tally</b></h1><p>' + t + '</p></div>';
   const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button></div>' + foot() + '</main>';
   /* a number this phone makes up once and keeps, also after signing out: the server knows a phone that signed in before by it, so

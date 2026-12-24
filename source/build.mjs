@@ -19,8 +19,10 @@ function page(file, mods, end) {
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => "'sha256-" + crypto.createHash('sha256').update(m[1]).digest('base64') + "'"); if (hashes.length !== 1) throw new Error('expected one script in ' + file);
   if (/ on[a-z]+="/.test(html)) throw new Error('inline handler in ' + file + ' would be blocked'); return { html, hashes };
 }
-const app = page('index.html', APP, '\nCT.start();\n'), parent = page('parent.html', PARENT), sw = sub(read('sw.js')), svg = read('icon.svg');
-if (/__(BUILD|LABEL|CSS|JS|ACC_|ONACC)/.test(app.html + parent.html + sw)) throw new Error('placeholder left');
+/* a page with no script at all: light or dark comes from the phone's own setting */
+function plain(file) { const dark = css.replace(/:root\[data-theme=dark\]\{([^}]*)\}/, (m, r) => '@media (prefers-color-scheme:dark){:root{' + r + '}}'); if (dark === css) throw new Error('dark colours not found'); const html = sub(grow(read(file).replace('/*__CSS__*/', () => dark))); if (/<script|javascript:| on[a-z]+="/i.test(html)) throw new Error('script in ' + file); return html; }
+const app = page('index.html', APP, '\nCT.start();\n'), parent = page('parent.html', PARENT), sw = sub(read('sw.js')), privacy = plain('privacy.html'), svg = read('icon.svg');
+if (/__(BUILD|LABEL|CSS|JS|ACC_|ONACC)/.test(app.html + parent.html + privacy + sw)) throw new Error('placeholder left');
 if (/__CAMP__|__ABOUT__/.test(parent.html.split('</head>')[1])) throw new Error('camp name placeholder outside the head');
 const browser = await chromium.launch();
 async function png(size, square) {
@@ -29,7 +31,7 @@ async function png(size, square) {
   const b = await pg.screenshot({ omitBackground: !square, clip: { x: 0, y: 0, width: size, height: size } }); await pg.close(); return b.toString('base64');
 }
 const manifest = JSON.stringify({ name: 'CampTally', short_name: 'CampTally', description: 'Camp sign-up, waivers and spots, from your phone', start_url: '/', scope: '/', display: 'standalone', background_color: '#f5f3ef', theme_color: '#f5f3ef', icons: [{ src: `/icon-192.png?v=${build}`, sizes: '192x192', type: 'image/png' }, { src: `/icon-512.png?v=${build}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] });
-const bundle = { app: 'camptally', build, label, html: app.html, parent: parent.html, csp: { app: app.hashes, parent: parent.hashes }, sw, manifest, icon_svg: svg, i192: await png(192), i512: await png(512, true), apple: await png(180, true), files: {} };
+const bundle = { app: 'camptally', build, label, html: app.html, parent: parent.html, privacy, csp: { app: app.hashes, parent: parent.hashes }, sw, manifest, icon_svg: svg, i192: await png(192), i512: await png(512, true), apple: await png(180, true), files: {} };
 await browser.close();
 /* plain ASCII only: the updater stores the file in 50,000-character parts, and an emoji cut in half at a part boundary would fail its read-back */
 const ascii = JSON.stringify(bundle).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));

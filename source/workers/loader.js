@@ -2,7 +2,7 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't6';
+const LOADER = 't7';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
@@ -37,6 +37,7 @@ const SALT = 'camptally:';
    site's address, for the links in emails. All three are needed before any queued email goes out.
    OWNER_EMAIL (secret): while it is set the site is a trial. Only that address and the coaches it puts on its list can make an
    account and start a club. Take it away to open the site to everyone.
+   TURNSTILE_SITEKEY + TURNSTILE_SECRET (secret): Cloudflare's bot check on the parent form. Without both there is no check.
    TESTS ONLY: DEV_CODES=1 shows the sign-in code of made-up example.com addresses on screen. No deployed site has it. */
 
 const DAY = 86400000;
@@ -890,13 +891,23 @@ async function publicApi(request, env, path, ctx) {
   let m = /^c\/([a-z0-9-]{3,60})(\/signup)?$/.exec(path);
   if (m) {
     const c = await campBySlug(env, m[1]); if (!c) return gone();
-    if (!m[2]) return request.method === 'GET' ? json(Object.assign(publicCamp(c.camp.out, c.o), { over: isOver(env, c.camp.row) })) : gone();
+    if (!m[2]) return request.method === 'GET' ? json(Object.assign(publicCamp(c.camp.out, c.o), { over: isOver(env, c.camp.row) }, botOn(env) ? { bot: env.TURNSTILE_SITEKEY } : {})) : gone();
     return request.method === 'POST' ? signUp(request, env, c, ctx) : gone();
   }
   m = /^p\/([a-f0-9]{40})$/.exec(path); if (m && request.method === 'GET') return parentStatus(request, env, m[1]);
   m = /^p\/([a-f0-9]{40})\/waiver$/.exec(path); if (m && request.method === 'GET') return parentWaiver(request, env, m[1]);
   m = /^p\/([a-f0-9]{40})\/offer$/.exec(path); if (m && request.method === 'POST') return answerOffer(request, env, m[1]);
   return gone();
+}
+/* Cloudflare Turnstile. The pass from the form is good for one try, and must come from this site's sign-up form. true, false, or null when Cloudflare can't be asked */
+const botOn = env => !!(env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET && env.SITE_URL);
+async function human(request, env, pass) {
+  if (typeof pass !== 'string' || !pass || pass.length > 2048) return false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(8000), body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: pass, remoteip: request.headers.get('CF-Connecting-IP') || '' }) });
+    if (!r.ok) throw new Error('siteverify ' + r.status); const a = await r.json(), good = a.success === true && a.action === 'signup' && a.hostname === new URL(env.SITE_URL).hostname;
+    if (!good) console.log('bot check said no', JSON.stringify([a['error-codes'] || [], a.action || '', a.hostname || '']).slice(0, 200)); return good;
+  } catch (e) { console.error('bot check', String(e && e.message || e).slice(0, 120)); return null; }
 }
 async function signUp(request, env, { q, camp, o }, ctx) {
   const from = camp.row.id + ':' + ip(request); if (!(await allow(env, 'sf:' + from, FORM_TRIES, FORM_WINDOW))) return bad('slow_down', 429);   // before anything is read
@@ -926,6 +937,7 @@ async function signUp(request, env, { q, camp, o }, ctx) {
   } else if (b.waiver) return bad('waiver_changed', 409, { waiver: null });
   if (Object.keys(f).length) return bad('check', 400, { fields: f });
   if (rows.some(r => r.a || r.h) && !(await healthKey(env))) return bad('not_set_up', 503);
+  if (botOn(env)) { const h = await human(request, env, b.pass); if (!h) return h === null ? bad('try_again', 503) : bad('bot', 403); }   // last, so a form with a mistake doesn't use up its pass
   const used = [['su:' + from, FORM_BURST, FORM_WINDOW], ['sd:' + from, FORM_DAY]]; if (!(await spend(env, used, rows.length))) return bad('slow_down', 429);   // kids, not forms: a form can hold 8
   const id = newId('s'), take = {}, wait = {}; rows.forEach(r => { const m = r.wait ? wait : take; m[r.g.id] = (m[r.g.id] || 0) + 1; });
   const st = [q.st('INSERT INTO signups (id, org, camp, th, d, waiver, signed, created) SELECT ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE (SELECT COUNT(*) FROM signups WHERE org = ?1 AND camp = ?3) < ?9 AND (?6 IS NULL OR EXISTS (SELECT 1 FROM waivers WHERE org = ?1 AND id = ?6))', id, camp.row.id, th, JSON.stringify(d), signed ? c.waiver.id : null, signed ? JSON.stringify(signed) : null, t, MAX_FAMILIES)];   // not saved: then the kids can't be either, and all of it is undone
@@ -992,7 +1004,7 @@ const escHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&
 /* only scripts whose fingerprint was taken when the app was built may run */
 /* no-transform: Cloudflare must send pages as they are. Without it, it adds its visitor-counting script to them, private pages included */
 const AS_IS = ', no-transform';
-const guard = hashes => ({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; script-src 'self' " + (hashes || []).join(' ') + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+const guard = (hashes, bot) => ({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; script-src 'self' " + (hashes || []).join(' ') + (bot ? ' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com' : '') + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
 const ADMIN_PAGE = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>CampTally admin</title>
 <body style="font-family:-apple-system,sans-serif;max-width:480px;margin:30px auto;padding:0 16px">
 <h2>CampTally: manual install</h2><p>Backup only. Updates normally install by themselves from GitHub.</p>
@@ -1044,7 +1056,7 @@ async function route(request, env, ctx) {
   let m = /^\/logo\/(o[a-f0-9]{16})$/.exec(p);
   if (m) { const r = await env.DB.prepare('SELECT logo FROM orgs WHERE id = ?1').bind(m[1]).first(); if (!r || !r.logo) return new Response('Not found', { status: 404 }); const [t, d] = r.logo.split(','); return res(b64bytes(d), 'image/' + t, { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'" }); }
   const app = await loadApp(env.DB);
-  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), trial: !!siteOwner(env), updater: g ? JSON.parse(g.v) : null }); }
+  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), trial: !!siteOwner(env), botCheck: botOn(env), updater: g ? JSON.parse(g.v) : null }); }
   if (p.startsWith('/api/')) return gone();
   if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px"><h2>CampTally</h2><p>Almost ready. The first version is being installed. Try again in a minute.</p>', 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   if (p === '/' || p === '/index.html') {
@@ -1054,8 +1066,9 @@ async function route(request, env, ctx) {
   m = /^\/(c|p)\/([a-z0-9-]{3,60})$/.exec(p);
   if (m) {   // the parent page; the camp's name goes in the title so a shared link shows it
     const c = m[1] === 'c' ? await campBySlug(env, m[2]) : null, name = c ? c.camp.row.name + ', ' + c.o.name : 'Camp sign-up', about = c ? 'Sign up for ' + c.camp.row.name : 'Camp sign-up';
-    return res(app.parent.replaceAll('__CAMP__', () => escHtml(name)).replaceAll('__ABOUT__', () => escHtml(about)), 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-store' + AS_IS }, guard(app.csp && app.csp.parent), m[1] === 'p' ? { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } : {}), 200);
+    return res(app.parent.replaceAll('__CAMP__', () => escHtml(name)).replaceAll('__ABOUT__', () => escHtml(about)), 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-store' + AS_IS }, guard(app.csp && app.csp.parent, m[1] === 'c' && botOn(env)), m[1] === 'p' ? { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } : {}), 200);
   }
+  if (p === '/privacy' && app.privacy) return res(app.privacy, 'text/html; charset=utf-8', Object.assign({ 'Cache-Control': 'no-cache' + AS_IS }, guard()));
   if (p === '/sw.js') return res(app.sw, 'application/javascript; charset=utf-8', { 'Service-Worker-Allowed': '/' });
   if (p === '/manifest.webmanifest') return res(app.manifest, 'application/manifest+json');
   if (p === '/icon.svg') return res(app.icon_svg, 'image/svg+xml', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });

@@ -15,7 +15,7 @@ button{cursor:pointer}
 .card h2{margin:0 0 6px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .card p{margin:6px 0}p{overflow-wrap:anywhere}
 .dim{color:var(--dim)}.small{font-size:14px}.pre{white-space:pre-wrap}
-a.btn{text-decoration:none;color:inherit}
+a.btn,a.item{text-decoration:none;color:inherit}
 .btn{display:flex;align-items:center;justify-content:center;text-align:center;min-height:52px;width:100%;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font-weight:800;font-size:17px;padding:8px 12px}
 .btn.pri,a.btn.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
 .btn.bad{color:var(--bad)}

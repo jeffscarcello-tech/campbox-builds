@@ -1,6 +1,6 @@
 // What the security check of 2026-12-23 found, one part each: every check here failed before its fix.  Run: node source/tests/security.test.mjs [word]
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { startSite, mailbox, call, signIn, club, openCamp, form, signUp, day, hex, newIp, SIG, join } from './harness.mjs';
+import { startSite, mailbox, call, signIn, club, openCamp, form, signUp, day, hex, newIp, SIG, join, botCheck } from './harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), SRC = fs.readFileSync(path.join(here, '..', 'workers', 'loader.js'), 'utf8');
 let fails = 0, n = 0; const ok = (c, name, extra) => { n++; if (!c) { fails++; console.log('FAIL ' + name + (extra === undefined ? '' : '\n     ' + String(typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 400))); } };
 const only = process.argv[2], parts = []; const part = (name, fn) => parts.push([name, fn]);
@@ -162,6 +162,24 @@ part('camp day details', async () => {
 });
 
 /* the trial: with OWNER_EMAIL set, only the owner and the coaches on their list can make an account and start a club */
+part('bot check', async () => {
+  const s = await startSite(), c = await club(s, 'coach@example.com', 'C'), camp = await openCamp(c, {}, [{ name: 'G', cap: 5, price: 0 }]), kids = () => one(s, 'SELECT COUNT(*) AS n FROM kids').n, csp = async p => (await fetch(s.url + p)).headers.get('content-security-policy') || '', cf = 'https://challenges.cloudflare.com', send = (pass, o) => signUp(s, camp, form(camp, [{}], Object.assign({ pass }, o)));
+  s.DB._db.prepare("INSERT INTO apppart (ver, i, d) VALUES ('v', 0, ?)").run(JSON.stringify({ build: 'b', html: 'h', parent: 'p' })); s.DB._db.prepare("INSERT INTO appmeta (k, v) VALUES ('cur', '{\"ver\":\"v\",\"n\":1}')").run();
+  ok((await send()).ok && !('bot' in (await call(s, 'GET', '/api/c/' + camp.slug))) && !(await csp('/c/' + camp.slug)).includes(cf) && (await call(s, 'GET', '/api/health')).botCheck === false, 'a site without the keys works as before');
+  s.env.TURNSTILE_SITEKEY = 'k'; ok((await send()).ok, 'half set up is not set up, so nobody is locked out'); const n0 = kids(); let down = null; const b = botCheck(s, () => { if (down === 'gone') throw new Error('no route'); return down; });
+  try {
+    ok((await call(s, 'GET', '/api/c/' + camp.slug)).bot === 'test-site-key' && (await call(s, 'GET', '/api/health')).botCheck === true, 'the form is told which check to show'); const page = await csp('/c/' + camp.slug); ok(/script-src [^;]*https:\/\/challenges\.cloudflare\.com/.test(page) && /frame-src https:\/\/challenges\.cloudflare\.com/.test(page), 'the sign-up page may load it', page); ok(!(await csp('/p/' + hex(20))).includes(cf) && !(await csp('/')).includes(cf), 'no other page may');
+    ok(!JSON.stringify([await call(s, 'GET', '/api/c/' + camp.slug), await call(s, 'GET', '/api/health')]).includes('test-secret'), 'the secret never leaves the server'); ok(!('bot' in (await c.api('GET', 'camps/' + camp.id + '/preview'))), 'a preview has none');
+    for (const p of [undefined, '', 5, { a: 1 }, 'x'.repeat(2049)]) { const r = await send(p); ok(r.error === 'bot' && r._status === 403, 'no pass, no sign-up', r); } ok(b.asked.length === 0, 'and Cloudflare isn\'t asked about nothing');
+    ok((await send('fake')).error === 'bot', 'a made-up pass is refused'); const wrong = o => Object.assign({ success: true, hostname: new URL(s.env.SITE_URL).hostname, action: 'signup' }, o);
+    down = wrong({ hostname: 'other.example' }); ok((await send('good0')).error === 'bot', 'nor a pass from another site'); down = wrong({ action: 'login' }); ok((await send('good0')).error === 'bot', 'nor one for something else'); down = wrong({ success: 'yes' }); ok((await send('good0')).error === 'bot', 'only a clear yes counts');
+    for (const d of ['gone', 'oops']) { down = d; const r = await send('good0'); ok(r.error === 'try_again' && r._status === 503, 'when Cloudflare can\'t be asked nothing is saved', r); } down = null; ok(kids() === n0, 'nobody was signed up by any of that', kids());
+    const a0 = b.asked.length, bad = await send('good1', { parent: { name: '', email: 'x', phone: '' } }); ok(bad.error === 'check' && b.asked.length === a0, 'a form with a mistake doesn\'t use up the pass', bad);
+    const f = form(camp, [{}], { pass: 'good1' }), r = await signUp(s, camp, f, '10.9.8.7'), q = b.asked.at(-1); ok(r.ok && q.secret === 'test-secret' && q.response === 'good1' && q.remoteip === '10.9.8.7', 'a real one gets in', [r, q]); ok((await send('good1')).error === 'bot', 'and works once');
+    const m = b.asked.length, again = await signUp(s, camp, f); ok(again.already && again.token === r.token && b.asked.length === m, 'sending the same form again after a lost reply needs no new pass', again); ok(kids() === n0 + 1, 'one child, once');
+  } finally { b.undo(); } await s.close();
+});
+
 part('trial', async () => {
   const s = await startSite({ env: { OWNER_EMAIL: ' Boss@Example.com ' } }), signed = async (e, o) => { const c = await start(s, e); return verify(s, e, c.devCode, c.id, o); }, mk = (t, name) => call(s, 'POST', '/api/orgs', { name: name || 'C', color: '#1d5fbf' }, t), site = (m, t, b, x) => call(s, m, '/api/site/coaches' + (x || ''), b, t);
   const st = await start(s, 'stranger@example.com'), no = await verify(s, 'stranger@example.com', st.devCode, st.id); ok(st.ok && no.error === 'trial' && no._status === 403 && !no.token, 'a stranger gets a code like anyone, and only then hears it is a trial', no); ok(!one(s, 'SELECT 1 FROM users') && !one(s, 'SELECT 1 FROM sessions') && !one(s, 'SELECT 1 FROM known'), 'no account is made and nothing is kept');

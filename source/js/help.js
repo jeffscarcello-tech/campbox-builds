@@ -19,13 +19,15 @@
       ['Someone sent in made-up sign-ups', '<p>On <b>People</b>, tap <b>Delete sign-ups</b> at the bottom. Choose the last hour, tap <b>Choose all</b>, and switch off any real ones. Deleting them frees the spots. If it keeps happening, tap <b>Close sign-up</b> on the camp\'s page for a while.</p>'],
       ['Can a parent sign up brothers and sisters?', '<p>Yes, up to 8 kids on one form. A sibling discount can be set under <b>How parents pay</b>. The children are saved together or not at all.</p>'],
       ['Do parents get an email?', '<p>Yes, right after they sign up: the dates, place, what to bring, how to pay and a private link. If it couldn\'t be delivered, it says so on the child\'s page. Children\'s last names and health notes are never in an email.</p>'],
-      ['A parent says the page showed an error', '<p>Ask them to tap the button again. The same form can\'t sign a child up twice.</p>']]],
+      ['A parent says the page showed an error', '<p>Ask them to tap the button again. The same form can\'t sign a child up twice.</p>'],
+      ['A parent is stuck on the bot check', '<p>The form checks that a person is sending it. Most parents do nothing, and some tick a box above the button. If it doesn\'t load, they can turn off their ad blocker or open the link in another browser.</p>']]],
     ['waiver', 'Waivers', [
       ['Does CampTally give me a waiver?', '<p>No. You paste your club\'s own. CampTally doesn\'t write legal wording and hasn\'t checked yours. Ask a lawyer.</p>'],
       ['What if I change the waiver later?', '<p>New parents sign the new words. Everyone who already signed keeps the exact words they signed, with their name, signature, date and time. You can see them on the child\'s page.</p>'],
       ['What if someone can\'t draw a signature?', '<p>They can choose to sign by typing their name. The child\'s page shows which way it was signed.</p>']]],
     ['health', 'Health notes and privacy', [
       ['Who can see health notes?', '<p>Only you, and helpers with <b>Health notes</b> switched on. They are scrambled when saved, and each time someone opens them it is recorded. They are never in emails, links, printouts, Excel or backup files.</p>'],
+      ['Is there a privacy page for parents?', '<p>Yes. It is linked at the bottom of every sign-up form, and under <b>Privacy</b> in Settings. It says what is kept, who can see it and when it is deleted.</p>'],
       ['When are health notes deleted?', '<p>30 days after the last day of camp. The date is at the bottom of each camp\'s page.</p>'],
       ['How do I delete a camp\'s information?', '<p>Open the camp, tap <b>Delete this camp</b> and type its name. The kids, contacts and signed waivers go with it. Our database keeps restore points for up to 30 days, so it is fully gone after that.</p>'],
       ['When are families\' details deleted?', '<p>A year after camp, unless you choose another time under <b>Clean-up</b> on the camp\'s page. You get an email 14 days before. The camp\'s setup stays, so you can copy it.</p>'],

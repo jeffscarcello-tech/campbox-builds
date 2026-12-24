@@ -419,7 +419,7 @@ await part('two hundred', async () => {
 
 await part('app serving and updater', async () => {
   const s = await startSite(), h0 = await call(s, 'GET', '/api/health'); ok(h0.ok === false && h0.loader, 'health answers before an app is installed');
-  const app = b => JSON.stringify({ app: 'camptally', build: b, label: '0.1', html: '<html>' + 'x'.repeat(1200) + '🏐</html>', parent: '<html><title>__CAMP__</title><meta content="__ABOUT__">__CAMP__</html>', csp: { app: ["'sha256-a'"], parent: ["'sha256-b'"] }, sw: 'sw', manifest: '{}', icon_svg: '<svg/>', i192: 'AA==', i512: 'AA==', apple: 'AA==', files: {} });
+  const app = b => JSON.stringify({ app: 'camptally', build: b, label: '0.1', html: '<html>' + 'x'.repeat(1200) + '🏐</html>', parent: '<html><title>__CAMP__</title><meta content="__ABOUT__">__CAMP__</html>', csp: { app: ["'sha256-a'"], parent: ["'sha256-b'"] }, sw: 'sw', manifest: '{}', icon_svg: '<svg/>', i192: 'AA==', i512: 'AA==', apple: 'AA==', files: {}, privacy: '<html>Privacy words</html>' });
   const up = await load('updater.js'), files = { 'test/build.txt': 'ct-1\n', 'test/app.json': app('ct-1') }, undo = fakeGithub(files), go = async () => { const w = []; await up.scheduled({}, { TEST_DB: s.DB }, { waitUntil: p => w.push(p) }); await Promise.all(w); };
   await go(); const h = await call(s, 'GET', '/api/health'); ok(h.build === 'ct-1' && h.updater.r === 'installed ct-1', 'the updater installs a build', h);
   files['test/build.txt'] = 'ct-2'; files['test/app.json'] = app('ct-2').replace('camptally', 'crankpulse'); await go(); ok((await call(s, 'GET', '/api/health')).updater.r === 'wrong_app', 'another app\'s file is refused');
@@ -437,6 +437,7 @@ await part('app serving and updater', async () => {
   const pp = await fetch(s.url + '/p/' + hex(20)); ok([pg, pp, await fetch(s.url + '/')].every(r => /no-transform/.test(r.headers.get('cache-control'))), 'nothing on the way may add scripts to a page'); ok(pp.headers.get('referrer-policy') === 'no-referrer' && /noindex/.test(pp.headers.get('x-robots-tag') || ''), 'private pages are not indexed or leaked to other sites');
   const adm = async pw => { const f = new FormData(); f.set('pw', pw); f.set('f', new File([app('ct-9')], 'app.json')); return (await fetch(s.url + '/admin', { method: 'POST', body: f, headers: { 'x-test-ip': '9.9.9.9' } })).text(); };
   ok(/Wrong/.test(await adm('no')) && /Installed/.test(await adm('pw')), 'manual install needs the password');
+  { const r = await fetch(s.url + '/privacy'), x = r.headers.get('content-security-policy') || ''; ok(r.status === 200 && /text\/html/.test(r.headers.get('content-type')) && (await r.text()).includes('Privacy words') && /default-src 'none'/.test(x) && r.headers.get('x-frame-options') === 'DENY', 'the privacy page opens for anyone', r.status); }
   ok((await fetch(s.url + '/nothing')).status === 404 && (await call(s, 'GET', '/api/nothing'))._status === 404, 'unknown addresses are 404');
   await s.close();
 });
