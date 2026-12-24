@@ -40,7 +40,7 @@
       $('#siBack').onclick = () => render(true); $('#siVer').onclick = verify; $('#siCode').oninput = e => { if (/^\d{6}$/.test(e.target.value)) verify(); }; $('#siCode').focus();
     };
     const verify = () => { const c = $('#siCode').value.trim(); if (!/^\d{6}$/.test(c)) return err('siCode', 'Enter the 6 digits.'); err();
-      busy($('#siVer'), async () => { await sayBye(); const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, id: ask, dev: dev(), device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; s.invites = r.invites || []; save(); opening(); if (r.orgs.length) toast('Signed in'); return; } err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
+      busy($('#siVer'), async () => { const no = () => { $('#siBox').innerHTML = trialHtml(email) + '<button class="btn pri" id="siBack">Use a different email</button>'; $('#siBack').onclick = () => render(true); }; await sayBye(); const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, id: ask, dev: dev(), device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; s.invites = r.invites || []; may(r); save(); opening(); if (r.orgs.length) toast('Signed in'); return; } if (r.error === 'trial') return no(); err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
     $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
   }
   /* on a camp day, camp day is what people open the app for */
@@ -62,11 +62,15 @@
     $$('[data-yes]').forEach(b => { b.onclick = () => say(b.dataset.yes, true, b); }); $$('[data-no]').forEach(b => { b.onclick = () => CT.ui.ask('Say no?', U.esc(invites().find(x => x.id === b.dataset.no).club) + ' can ask you again later.', 'Say no', k => say(b.dataset.no, false, k)); });
   }
 
+  /* ---------- the trial: the server says who may start a club, and who keeps the list ---------- */
+  const may = r => { const s = st(); s.start = r.start !== false; s.boss = !!r.boss; };
+  const trialHtml = e => '<div class="ch"><h2>CampTally is in a trial</h2></div><p>For now, only coaches who were asked can start a club. <b>' + U.esc(e) + '</b> isn\'t on the list.</p><p><b>Helping a club?</b> Ask them to add this address under Helpers.</p><p><b>Signing up a child?</b> Use the link your coach sent. You don\'t need an account.</p>';
+
   /* ---------- the first club ---------- */
   let ownClub = false;
-  const firstHtml = () => (invites().length && !ownClub ? '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('You are signed in.') + invHtml(true) + '<button class="btn" id="fcOwn">Start my own club instead</button><button class="btn" id="fcOut">Sign out</button>' + foot() + '</main>' : '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + invHtml() + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>');
+  const firstHtml = () => (invites().length && !ownClub ? '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('You are signed in.') + invHtml(true) + (st().start ? '<button class="btn" id="fcOwn">Start my own club instead</button>' : '') + '<button class="btn" id="fcOut">Sign out</button>' + foot() + '</main>' : !st().start ? '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('You are signed in.') + '<div class="card">' + trialHtml(st().user.email) + '<button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>' : '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('First, your club or team. Parents see this at the top of your sign-up page.') + invHtml() + '<div class="card">' + CT.settings.clubForm({ name: '', color: '#1d5fbf', logo: null, payTo: '' }, true) + '<p></p><button class="btn pri" id="fcGo">Continue</button><button class="btn" id="fcOut">Sign out</button></div>' + foot() + '</main>');
   function bindFirst() {
-    bindInv(); $('#fcOut').onclick = () => leave(false); if ($('#fcOwn')) { $('#fcOwn').onclick = () => { ownClub = true; render(true); }; return; }
+    bindInv(); $('#fcOut').onclick = () => leave(false); if ($('#fcOwn')) { $('#fcOwn').onclick = () => { ownClub = true; render(true); }; return; } if (!$('#fcGo')) return;
     CT.ui.wireForm($('#main')); const read = CT.settings.bindClub($('#main'), { logo: null, color: '#1d5fbf' });
     $('#fcGo').onclick = () => busy($('#fcGo'), async () => { const r = await api('POST', '/api/orgs', read()); if (r.error === 'check') return F.errs(r.fields, CT.settings.CLUB); if (!r.ok) return toast(msg(r)); const s = st(); s.orgs.push(r.org); s.org = r.org.id; save(); go('camps'); });
   }
@@ -112,12 +116,12 @@
   let lastMe = 0;
   function refreshMe(now) {
     if (!st().token || (!now && Date.now() - lastMe < 30000)) return Promise.resolve(); lastMe = Date.now(); const t = st().token;
-    return U.fetchJson('/api/me', {}, t).then(r => { if (st().token !== t) return; if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), look = () => JSON.stringify([s.user, s.orgs, s.invites]), was = look(); s.user = r.user; setClubs(r); if (look() !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
+    return U.fetchJson('/api/me', {}, t).then(r => { if (st().token !== t) return; if (r._status === 401) return signedOut(); if (!r.user) return; const s = st(), look = () => JSON.stringify([s.user, s.orgs, s.invites, s.start, s.boss]), was = look(); s.user = r.user; setClubs(r); if (look() !== was && !CT.ui.isOpen()) render(); }).catch(() => {});
   }
   /* the clubs and what may be done in each, from the server. What is no longer allowed leaves the phone at once */
   function setClubs(r) {
     const s = st(), old = s.org, now = id => (r.orgs.find(x => x.id === id) || { perms: {} }).perms; if (s.orgs.some(o => o.perms.health && !now(o.id).health)) closeSheet();
-    s.orgs.filter(o => !now(o.id).checkin).forEach(o => CT.day.lost(o.id)); r.orgs.filter(o => !o.perms.health).forEach(o => CT.day.noNotes(o.id)); s.orgs = r.orgs; s.invites = r.invites || []; if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; if (s.org !== old) clubChanged(); save();
+    s.orgs.filter(o => !now(o.id).checkin).forEach(o => CT.day.lost(o.id)); r.orgs.filter(o => !o.perms.health).forEach(o => CT.day.noNotes(o.id)); s.orgs = r.orgs; s.invites = r.invites || []; may(r); if (!r.orgs.some(o => o.id === s.org)) s.org = r.orgs[0] ? r.orgs[0].id : null; if (s.org !== old) clubChanged(); save();
   }
   /* another club on screen: nothing of the last one stays in memory */
   function clubChanged() { const s = st(); s.camps = null; s.detail = {}; CT.camps.forget(); CT.people.forget(); CT.day.swap(); view = 'camps'; }

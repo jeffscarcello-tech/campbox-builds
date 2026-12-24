@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **ct-20261224b (0.4.1), 2026-12-24, Worker code t6.** The trial: only the site owner and the coaches on their list can start a club. The list is in Settings under **Coaches**, for the owner only.
 - **The live site, 2026-12-24, updater code t2.** `camptally.shotpulse.app` with its own Worker and database, starting on 0.4.0. Each site takes only its own folder, and trouble with one never stops the other.
 - **ct-20261224a (0.4.0), 2026-12-24, Worker code t5.** Fixes from the security check. A sign-in code works only on the phone that asked for it. Helpers have to say yes before they are in, see less, and can leave a club. Private links can be replaced and a wrong email address fixed. **Delete sign-ups** removes made-up ones in one go. Less stays on a phone, and signing out works with no signal. Daily limits on sign-ups, emails and backups.
 - **ct-20261223f (0.3.5), 2026-12-23.** The other half of the blurry top on iPhones: the top bar is now pinned, solid and as wide as the screen on every screen, which is what iOS looks for before it leaves its blur out. Settings spots an old Home Screen icon and says how to replace it.
@@ -52,6 +53,7 @@ Worker code (`source/workers/`) does not go through GitHub. It is uploaded throu
 | `DB` | camptallytest | The database |
 | `HEALTH_KEY` (secret) | camptallytest | Scrambles health notes. If it is lost, notes already saved can't be opened |
 | `ADMIN_PASSWORD` (secret) | camptallytest | Backup install page `/admin` |
+| `OWNER_EMAIL` (secret) | camptallytest | The site owner's sign-in address. While it is set, the site is a trial |
 | `EMAIL`, `MAIL_FROM` | camptallytest | Cloudflare Email. On the test site it may write only to the addresses on its allowed list |
 | `SITE_URL` | camptallytest | The site's own address, for links in emails. No queued email goes out without it |
 | `DEV_CODES` = 1 | none, only in tests | Shows the sign-in code on screen, and only for `@example.com` addresses. Taken off the test site with t5. **Never set it on a real site** |
@@ -73,6 +75,7 @@ The live Worker `camptally` has the same settings as `camptallytest`, with its o
 - **Camp day** (`source/js/campday.js`) keeps the day's list on the phone. Each tap is saved there first and sent when there is signal. For each child the newest tap wins, in and out apart, whatever order they arrive in.
 - **Sign-in.** A code belongs to the page that asked for it: `/api/auth/start` gives back an id, and the code works only with that id (table `codes`: `id` is `sha256('camptally:ask:' + id)`, `code` is `sha256('camptally:code:' + email + ':' + code)`). Each phone keeps a number of its own (`ct_dev`). A phone that has signed in before has its own limit, so strangers guessing can't lock its owner out.
 - **Helpers** are asked by email and get in only after they say yes (table `invites`, 30 days). They see camps and names. Phone numbers, birth dates and pick-up need Camp day, amounts need Payments, notes need Health notes. Email addresses, answers and signed waivers are for the organizer only.
+- **The trial.** While the secret `OWNER_EMAIL` is set, a new account needs to be on the owner's list (table `coaches`) or asked to help by a club, and only the owner and the list can start a club (`mayStart()`). Someone else hears it only after typing a right code, so nobody can try out who is on the list. Being taken off stops new clubs, not the ones they have. Adding somebody emails nobody. To open the site to everyone, take the secret away. `/api/health` says `trial`.
 - **Signing out** clears the phone first and tells the server after, from a list of its own (`ct_bye`) when there was no signal. An answer that arrives after signing out or switching clubs is dropped in `api()` (`ui.js`).
 - **A half-filled parent form** is kept in its tab for 30 minutes and asked about before it shows. On the organizer's phone (`?own=`) it isn't kept at all.
 - **Limits** are named constants at the top of `loader.js`: sign-ups per network, waiting children per group, confirmations, group emails (less in an account's first week), new camps, waiver versions and restores. Families from a backup file never get group emails.

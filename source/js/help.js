@@ -42,6 +42,7 @@
       ['Can two of us check kids in at once?', '<p>Yes, each on your own phone. The phones catch up with each other about every 20 seconds. If you both tap the same child, the latest tap counts.</p>'],
       ['I tapped the wrong child', '<p>Tap <b>Undo</b> right after, or open the child and tap <b>Undo check-in</b> or <b>Undo sign-out</b>.</p>'],
       ['How do I add a helper?', '<p>In <b>Settings</b>, tap <b>Helpers</b>, then <b>Add a helper</b>. Enter their email and choose what they can do: camp day, health notes or payments. They get an email, sign in with that address and say yes. Until then they see nothing. Without camp day they see names only, no phone numbers. You can change it or remove them any time.</p>'],
+      ['It says CampTally is in a trial', '<p>For now, only coaches who were asked can start a club. If a club wants your help, ask them to add your email under <b>Helpers</b>. Parents don\'t need an account: open the link your coach sent.</p>'],
       ['A club asked me to help', '<p>Sign in with the email address they used. The app asks if you want to help them. Nothing happens until you say yes. To stop later, go to <b>Settings</b> and tap <b>Leave this club</b>.</p>']]],
     ['tell', 'Emails and printing', [
       ['How do I email a group?', '<p>Open the camp and tap <b>Email parents</b>. Choose everyone, one group, who still owes or who is waiting. You see the message and how many get it before anything goes.</p>'],

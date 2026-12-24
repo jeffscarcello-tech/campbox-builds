@@ -1,4 +1,5 @@
-// A short run against the real test site, made-up people only. No email is sent: two rows for the codes table are put in the test database first (README, Sign-in: how a code is stored).
+// A short run against the real test site, made-up people only. No email is sent: two rows for the codes table are put in the test database first (README, Sign-in: how a code is stored),
+// and while the trial is on, the two addresses in the table coaches.
 // CT_URL=https://camptallytest.shotpulse.app CT_CODES=111111,222222 CT_IDS=<32 hex>,<32 hex> node source/tests/live.mjs     (add CT_SHOTS=folder for pictures)
 import { chromium, phone, tally, fillForm } from './kit.mjs'; import { call, openCamp, form, signUp, hex, day } from './harness.mjs'; import { coach } from './browser/views.mjs';
 const s = { url: process.env.CT_URL }, codes = process.env.CT_CODES.split(','), ids = process.env.CT_IDS.split(','), T = tally('live');

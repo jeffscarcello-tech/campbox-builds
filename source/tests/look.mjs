@@ -1,8 +1,8 @@
 // A look at a real site that changes nothing: no sign-in, no sign-up, no email. Safe on the live site.
-// CT_URL=https://camptally.shotpulse.app CT_BUILD_WANT=ct-20261224a node --use-env-proxy --no-warnings source/tests/look.mjs     (add CT_SHOTS=folder for pictures)
+// CT_URL=https://camptally.shotpulse.app CT_BUILD_WANT=ct-20261224a node --use-env-proxy --no-warnings source/tests/look.mjs     (add CT_SHOTS=folder for pictures, CT_TRIAL=1 if the trial should be on)
 import { chromium, tally } from './kit.mjs';
 const url = process.env.CT_URL, want = process.env.CT_BUILD_WANT, T = tally('look'), get = p => fetch(url + p, { redirect: 'manual' });
-const h = await (await get('/api/health')).json(); T.check(h.ok && h.app === 'camptally' && h.build === want && h.email && h.healthNotes, 'the build is installed, email and health notes are set up: ' + JSON.stringify(h));
+const h = await (await get('/api/health')).json(); T.check(h.ok && h.app === 'camptally' && h.build === want && h.email && h.healthNotes, 'the build is installed, email and health notes are set up: ' + JSON.stringify(h)); if (process.env.CT_TRIAL) T.eq([h.trial, (await get('/api/site/coaches')).status], [process.env.CT_TRIAL === '1', 401], 'the trial is as expected, and its list is closed to strangers');
 const [home, admin, camp, priv, me, sw, man, icon] = await Promise.all(['/', '/admin', '/api/c/no-such-camp', '/p/' + '0'.repeat(40), '/api/me', '/sw.js', '/manifest.webmanifest', '/icon-192.png'].map(get));
 T.eq([home.status, admin.status, camp.status, me.status, sw.status, man.status, icon.status], [200, 404, 404, 401, 200, 200, 200], 'each address answers as it should, and there is no install page');
 T.check(/script-src 'self' 'sha256-/.test(home.headers.get('content-security-policy')) && home.headers.get('x-frame-options') === 'DENY', 'only our own scripts may run'); T.check(/noindex/.test(priv.headers.get('x-robots-tag') || ''), 'private pages stay out of search');

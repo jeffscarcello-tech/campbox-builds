@@ -2,13 +2,14 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't5';
+const LOADER = 't6';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
 const BAD_CODES = 20;             // wrong codes a day for one email address. A phone that has signed in before has its own count
 const MAX_DEVICES = 5;            // phones signed in per account
 const SESSION_DAYS = 180;         // an unused sign-in ends after this
+const MAX_COACHES = 200;          // coaches on the trial list
 const MAX_CLUBS = 3, MAX_CAMPS = 200, MAX_GROUPS = 40, MAX_QUESTIONS = 15, MAX_KIDS = 8;
 const MAX_FORM = 120000;          // bytes of one sign-up form
 const MAX_LINE = 300, MAX_FAMILIES = 3000, MAX_PEOPLE = 5000;   // waiting for one group; sign-ups and kids in one camp
@@ -34,6 +35,8 @@ const SALT = 'camptally:';
 /* Bindings and secrets. DB: the database. HEALTH_KEY (secret): 32 random bytes in base64, scrambles health notes; if lost, notes
    already saved can't be opened. ADMIN_PASSWORD (secret): manual install page. EMAIL + MAIL_FROM: Cloudflare Email. SITE_URL: this
    site's address, for the links in emails. All three are needed before any queued email goes out.
+   OWNER_EMAIL (secret): while it is set the site is a trial. Only that address and the coaches it puts on its list can make an
+   account and start a club. Take it away to open the site to everyone.
    TESTS ONLY: DEV_CODES=1 shows the sign-in code of made-up example.com addresses on screen. No deployed site has it. */
 
 const DAY = 86400000;
@@ -71,6 +74,7 @@ async function ready(env) {
     /* a code belongs to the phone that asked: id is the hash of a number only that phone has. own: it has signed in to this account before */
     T('codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, own TEXT)'),
     T('known (k TEXT PRIMARY KEY, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
+    T('coaches (email TEXT PRIMARY KEY, at INTEGER NOT NULL)'),   // who may start a club during the trial
     /* someone asked to help. They are in no club, and the club learns nothing about them, until they say yes */
     T("invites (id TEXT PRIMARY KEY, org TEXT NOT NULL, email TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL, UNIQUE (org, email))"),
     T("sessions (th TEXT PRIMARY KEY, uid TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, last INTEGER NOT NULL)"),
@@ -190,7 +194,10 @@ const myOrgs = async (env, uid) => ((await env.DB.prepare('SELECT o.id, o.name, 
 
 /* invitations waiting for this person's yes or no */
 const invitesOf = async (env, u) => ((await env.DB.prepare('SELECT i.id, i.perms, o.name, o.color FROM invites i JOIN orgs o ON o.id = i.org WHERE i.email = ?1 AND i.at > ?2 ORDER BY i.at').bind(u.email, nowMs(env) - INVITE_DAYS * DAY).all()).results || []).map(r => ({ id: r.id, club: r.name, color: r.color, perms: permsOf(r) }));
-const clubsOf = async (env, u) => ({ orgs: await myOrgs(env, u.id), invites: await invitesOf(env, u) });
+/* the trial (see OWNER_EMAIL): who runs the site, and who may start a club. With no owner set, everyone may */
+const siteOwner = env => String(env.OWNER_EMAIL || '').trim().toLowerCase(), isBoss = (env, u) => !!siteOwner(env) && u.email === siteOwner(env);
+const mayStart = async (env, email) => !siteOwner(env) || email === siteOwner(env) || !!(await env.DB.prepare('SELECT 1 FROM coaches WHERE email = ?1').bind(email).first());
+const clubsOf = async (env, u) => Object.assign({ orgs: await myOrgs(env, u.id), invites: await invitesOf(env, u), start: await mayStart(env, u.email) }, isBoss(env, u) ? { boss: true } : {});
 /* a phone's own number (made once, sent only when signing in), kept as a hash together with the address */
 const devKey = async (email, dev) => (/^[a-f0-9]{48}$/.test(dev || '') ? sha('dev:' + email + ':' + dev) : null);
 
@@ -224,6 +231,8 @@ async function auth(request, env, op) {
     const day = row.own ? 'v:own:' + row.own : 'v:bad:' + email; if (!(await allow(env, day, BAD_CODES, DAY))) return bad('slow_down', 429);
     if (row.code !== await sha('code:' + email + ':' + code)) return bad('wrong_code', 400, { triesLeft: CODE_TRIES - row.tries });
     await giveBack(env, [day]);
+    /* during the trial a new account needs the owner's yes or a club that asked. Said only now, so nobody can try out who is on the list */
+    if (!(await env.DB.prepare('SELECT 1 FROM users WHERE email = ?1').bind(email).first()) && !(await mayStart(env, email)) && !(await invitesOf(env, { email })).length) { await env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email).run(); return bad('trial', 403); }
     const token = rand(24);
     await env.DB.batch([env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email), env.DB.prepare("INSERT OR IGNORE INTO users (id, email, name, created) VALUES (?1, ?2, '', ?3)").bind(newId('u'), email, t)]);
     const u = await env.DB.prepare('SELECT id, email, name, look FROM users WHERE email = ?1').bind(email).first(), dk = await devKey(email, b.dev); u.look = u.look ? JSON.parse(u.look) : null;
@@ -256,6 +265,7 @@ async function account(request, env, p) {
     await env.DB.prepare("DELETE FROM members WHERE org = ?1 AND uid = ?2 AND role != 'owner'").bind(String(b.org), u.id).run(); return json(Object.assign({ ok: true }, await clubsOf(env, u)));
   }
   if (p === '/api/orgs') {
+    if (!(await mayStart(env, u.email))) return bad('trial', 403);
     const { v, fields } = clubFields(b, true); if (fields) return bad('check', 400, { fields });
     const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM orgs WHERE by = ?1').bind(u.id).first(); if (n.n >= MAX_CLUBS) return bad('too_many');
     const id = newId('o'), t = nowMs(env);
@@ -264,6 +274,21 @@ async function account(request, env, p) {
     return json({ ok: true, org: (await myOrgs(env, u.id)).find(o => o.id === id) });
   }
   return gone();
+}
+/* the site owner's list of trial coaches. For anyone else there is no such address. Adding somebody emails nobody */
+async function coaches(request, env, p) {
+  const u = await who(request, env); if (!u) return bad('signed_out', 401); if (!isBoss(env, u)) return gone();
+  if (request.method === 'POST') {
+    const { b, err } = await body(request, 5000); if (err) return err; const email = String(b.email || '').trim().toLowerCase();
+    if (p === '/api/site/coaches/remove') await env.DB.prepare('DELETE FROM coaches WHERE email = ?1').bind(email).run();
+    else {
+      if (email.length > 200 || !EMAIL_RE.test(email)) return bad('check', 400, { fields: { email: 'Check this email address' } });
+      if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM coaches WHERE email != ?1').bind(email).first()).n >= MAX_COACHES) return bad('too_many');
+      await env.DB.prepare('INSERT OR IGNORE INTO coaches (email, at) VALUES (?1, ?2)').bind(email, nowMs(env)).run();
+    }
+  } else if (request.method !== 'GET' || p !== '/api/site/coaches') return gone();
+  const l = (await env.DB.prepare('SELECT c.email, EXISTS (SELECT 1 FROM users u WHERE u.email = c.email) AS j FROM coaches c ORDER BY c.at DESC, c.email').all()).results || [];
+  return json({ ok: true, coaches: l.map(x => ({ email: x.email, joined: !!x.j })) });
 }
 /* a logo is checked by its first bytes, whatever it says it is; SVG is refused because it can carry code */
 /* a club's name goes in emails to people who may not know it, so it can't be, or hold, a web address */
@@ -1011,6 +1036,7 @@ async function route(request, env, ctx) {
   await ready(env);
   if (p.startsWith('/api/auth/')) return auth(request, env, p.slice(10));
   if (['/api/me', '/api/me/profile', '/api/me/invites', '/api/me/leave', '/api/orgs'].includes(p)) return account(request, env, p);
+  if (p === '/api/site/coaches' || p === '/api/site/coaches/remove') return coaches(request, env, p);
   if (p.startsWith('/api/o/')) return organizer(request, env, p.slice(7), url, ctx);
   if (p.startsWith('/api/c/') || p.startsWith('/api/p/')) return publicApi(request, env, p.slice(5), ctx);
   if (p === '/admin' && !env.ADMIN_PASSWORD) return new Response('Not found', { status: 404 });
@@ -1018,7 +1044,7 @@ async function route(request, env, ctx) {
   let m = /^\/logo\/(o[a-f0-9]{16})$/.exec(p);
   if (m) { const r = await env.DB.prepare('SELECT logo FROM orgs WHERE id = ?1').bind(m[1]).first(); if (!r || !r.logo) return new Response('Not found', { status: 404 }); const [t, d] = r.logo.split(','); return res(b64bytes(d), 'image/' + t, { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'" }); }
   const app = await loadApp(env.DB);
-  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), updater: g ? JSON.parse(g.v) : null }); }
+  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), trial: !!siteOwner(env), updater: g ? JSON.parse(g.v) : null }); }
   if (p.startsWith('/api/')) return gone();
   if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px"><h2>CampTally</h2><p>Almost ready. The first version is being installed. Try again in a minute.</p>', 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   if (p === '/' || p === '/index.html') {
