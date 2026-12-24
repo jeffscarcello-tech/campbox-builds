@@ -40,6 +40,35 @@ export function botCheck(site, answer) {
   };
   return { asked, undo: () => { globalThis.fetch = real; } };
 }
+/* a stand-in for Stripe: keeps payments and refunds like the real one, and signs its messages the same way. down: nothing gets through. fail(path): an error code to answer with */
+export function stripeSite(site, over = {}) {
+  const real = globalThis.fetch, S = { asked: [], sess: {}, pis: {}, refunds: [], down: false, fail: null, once: {}, n: 0 }, KEY = 'test-stripe-key', HOOK = 'test-hook-secret', PRICE = { price_a: 3900, price_b: 2900 };
+  Object.assign(site.env, { STRIPE_KEY: KEY, STRIPE_HOOK: HOOK, STRIPE_PRICES: '3900=price_a,2900=price_b', PAY_FROM: '2020-01-01', SELLER: 'Made-Up Seller' }, over);
+  const now = () => (site.env.NOW ? site.env.NOW() : Date.now()), J = (o, status) => new Response(JSON.stringify(o), { status: status || 200 }), no = (code, status, message) => J({ error: { type: 'invalid_request_error', code, message: message || 'made up' } }, status || 400);
+  globalThis.fetch = async (u, o = {}) => {
+    const m = /^https:\/\/api\.stripe\.com\/v1\/(.+)$/.exec(String(u)); if (!m) return real(u, o);
+    const h = o.headers || {}, form = Object.fromEntries(new URLSearchParams(String(o.body || ''))), method = o.method || 'GET', once = h['Idempotency-Key']; S.asked.push({ method, path: m[1], form, once, version: h['Stripe-Version'] }); await null;
+    if (S.down) throw new TypeError('no connection'); if (h.Authorization !== 'Bearer ' + KEY) return no('bad_key', 401); const f = S.fail && S.fail(m[1]); if (f) return no(f, f === 'server' ? 500 : 400);
+    if (method === 'POST' && once && S.once[once]) return J(S.once[once]); const keep = r => { if (once) S.once[once] = r; return J(r); };
+    if (method === 'POST' && m[1] === 'checkout/sessions') {
+      if (!PRICE[form['line_items[0][price]']] || form.mode !== 'payment' || !form.success_url) return no('parameter_missing'); if (Object.keys(form).some(k => /^payment_method_types/.test(k))) return no('parameter_unknown'); const end = Number(form.expires_at) * 1000 - now(); if (end < 1800000 || end > 86400000) return no('parameter_invalid');
+      const id = 'cs_test_' + String(++S.n).padStart(4, '0'), r = S.sess[id] = { id, object: 'checkout.session', mode: 'payment', status: 'open', payment_status: 'unpaid', amount_total: PRICE[form['line_items[0][price]']], currency: 'cad', client_reference_id: form.client_reference_id, payment_intent: null, url: 'https://checkout.stripe.com/c/pay/' + id, expires_at: Number(form.expires_at) }; return keep(r);
+    }
+    const g = /^checkout\/sessions\/(cs_[a-z0-9_]+)$/.exec(m[1]); if (method === 'GET' && g) return S.sess[g[1]] ? J(S.sess[g[1]]) : no('resource_missing', 404);
+    if (method === 'POST' && m[1] === 'refunds') { const p = S.pis[form.payment_intent]; if (!p) return no('resource_missing', 404); if (p.back >= p.amount) return no('charge_already_refunded'); const amount = Number(form.amount) || p.amount - p.back; p.back += amount; const r = { id: 're_' + (S.refunds.length + 1), object: 'refund', amount, currency: 'cad', payment_intent: form.payment_intent, status: 'succeeded' }; S.refunds.push(r); return keep(r); }
+    return no('unknown', 404);
+  };
+  const idOf = v => (/cs_test_\d+/.exec(v) || [])[0];
+  /* what the coach does on Stripe's page */
+  S.done = (v, o = {}) => { const s = S.sess[idOf(v)], pi = 'pi_' + s.id.slice(8); Object.assign(s, { status: 'complete', payment_status: 'paid', payment_intent: pi }, o); S.pis[pi] = { amount: s.amount_total, back: 0 }; return s; };
+  S.send = async (type, object, o = {}) => {
+    const t = Math.floor(now() / 1000) + (o.skew || 0), raw = JSON.stringify({ id: o.id || 'evt_' + C.randomBytes(8).toString('hex'), object: 'event', type, created: t, livemode: false, data: { object } }), v1 = C.createHmac('sha256', o.secret || HOOK).update(t + '.' + raw).digest('hex');
+    const r = await real(site.url + '/api/stripe', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, o.sig === null ? {} : { 'Stripe-Signature': o.sig ? o.sig(t, v1) : 't=' + t + ',v1=' + v1 + ',v0=00' }), body: o.body ? o.body(raw) : raw }); return r.status;
+  };
+  /* pays, and Stripe tells the site */
+  S.pay = async (v, o) => S.send('checkout.session.completed', S.done(v), o);
+  S.undo = () => { globalThis.fetch = real; }; return S;
+}
 /* a stand-in for one device's Face ID: makes a key and signs like a real one (-7: iPhones, -257: some Windows computers). o bends one part, to see it refused */
 export function faceId(site, alg = -7) {
   const u = b => Buffer.from(b).toString('base64url'), sha = b => C.createHash('sha256').update(b).digest(), id = C.randomBytes(20), k = alg === -7 ? C.generateKeyPairSync('ec', { namedCurve: 'P-256' }) : C.generateKeyPairSync('rsa', { modulusLength: 2048 }), j = k.publicKey.export({ format: 'jwk' }), at = n => Buffer.from(j[n], 'base64url'); let count = 0;
@@ -101,12 +130,15 @@ export async function join(site, c, email, perms) {
   for (const i of u.invites) await call(site, 'POST', '/api/me/invites', { id: i.id, yes: true }, u.token); return { token: u.token, user: u.user, api: (m, p, b) => call(site, m, c.base + p, b, u.token) };
 }
 export const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-export async function openCamp(c, over = {}, groups = [{ name: 'Ages 9 to 11', cap: 12, price: 12500, ageMin: 9, ageMax: 11 }], waiver = 'Made-up test waiver. Not legal text.') {
+export async function openCamp(c, over, groups, waiver) {
+  const camp = await draftCamp(c, over, groups, waiver), p = await c.api('POST', 'camps/' + camp.id + '/status', { status: 'open' }); if (!p.camp) throw new Error(p._text);
+  return Object.assign(p.camp, { groups: camp.groups });
+}
+export async function draftCamp(c, over = {}, groups = [{ name: 'Ages 9 to 11', cap: 12, price: 12500, ageMin: 9, ageMax: 11 }], waiver = 'Made-up test waiver. Not legal text.') {
   const camp = (await c.api('POST', 'camps', Object.assign({ name: 'Test Volleyball Camp', start: day(30), end: day(34), from: '09:00', to: '12:00', place: 'Made-Up Gym' }, over))).camp;
   const gs = []; for (const g of groups) { const r = await c.api('POST', 'camps/' + camp.id + '/groups', g); if (!r.group) throw new Error(r._text); gs.push(r.group); }
   if (waiver) await c.api('PUT', 'camps/' + camp.id + '/waiver', { text: waiver });
-  const p = await c.api('POST', 'camps/' + camp.id + '/status', { status: 'open' }); if (!p.camp) throw new Error(p._text);
-  return Object.assign(p.camp, { groups: gs });
+  return Object.assign((await c.api('GET', 'camps/' + camp.id)).camp, { groups: gs });
 }
 export const SIG = [[[10, 50], [40, 20], [80, 60], [120, 30], [160, 55], [200, 40]]];
 export function form(camp, kids, over = {}) {

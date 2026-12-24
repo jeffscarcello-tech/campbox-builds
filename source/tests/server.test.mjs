@@ -183,8 +183,8 @@ await part('two organizers', async () => {
   s.DB._db.prepare('DELETE FROM signups WHERE org = ?').run(b.org.id);
   const was = JSON.parse(before), rowsOf = l => l.filter(r => (r.org || r.id) === a.org.id).map(r => JSON.stringify(r)).sort().join(); ALL.forEach((t, i) => ok(rowsOf(s.DB._db.prepare('SELECT * FROM ' + t).all()) === rowsOf(was[i]), 'nothing of A\'s changed in ' + t));
   /* the source: organizer tables are only reached through scoped() or the short list of named exceptions */
-  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog|pays|links|mailq|msgs|att)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
-  const sys = [...SRC.matchAll(/sys\(env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['camps to clean up', 'camps to warn about', 'clean up', 'clean up', 'clean up', 'find camp by link', 'find sign up by link', 'offers that ran out', 'send emails']), 'the exceptions are the seven we know', sys);
+  const T = /\b(camps|cgroups|waivers|signups|kids|healthlog|pays|links|mailq|msgs|att|bills)\b/, direct = [...SRC.matchAll(/env\.DB\.prepare\((["'`])([\s\S]*?)\1\)/g)].map(m => m[2]).filter(q => T.test(q)); ok(direct.length === 0, 'no query reaches organizer tables directly', direct);
+  const sys = [...SRC.matchAll(/sys\((?:x\.)?env, '([a-z ]+)'/g)].map(m => m[1]).sort(); ok(JSON.stringify(sys) === JSON.stringify(['camps given away', 'camps to clean up', 'camps to warn about', 'clean up', 'clean up', 'clean up', 'find camp by link', 'find payment by its number', 'find sign up by link', 'free camp used', 'offers that ran out', 'payments to check', 'refund requests', 'refund requests', 'refunds to send', 'send emails']), 'the exceptions are the ones we know', sys);
   await s.close();
 });
 

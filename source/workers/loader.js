@@ -2,7 +2,7 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't8';
+const LOADER = 't9';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
@@ -32,12 +32,21 @@ const SAME_ADDRESS = 6, CAMP_MAILS = 400, CLUB_MAILS = 800, NET_MAILS = 120, ALL
 const FAMILY_MAILS = 8, FAMILY_DAY = 12, CLUB_FAMILY = 300;   // offers, moves and links emailed a day: about one sign-up, to one address, and by one club
 const CAMP_MESSAGES = 10, NEW_DAYS = 7, NEW_GROUP = 300, GROUP_DAY = 2000, ALL_NEW = 1500;   // group messages a day for one camp; an account is new for a week; group emails a day from a new account, from an older one, and from all new ones together
 const INVITE_DAYS = 30, INVITES = 30, SAME_INVITE = 3;   // an invitation waits this long; invitation emails a day by one club or account, and to one person
+const PRICE_FIRST = 3900, PRICE_NEXT = 2900, FIRST_CAMPS = 3;   // what a camp costs in cents: each of a club's first camps, then every one after
+const FREE_KIDS = 15, DUE_DAYS = 7;   // athletes in the free camp, and days to pay once there are more
+const REFUND_DAYS = 7, MOVE_DAYS = 14;   // cancelled this many days before: the money goes back by itself. A camp that has begun can move this far
+const PAY_MINUTES = 60, PAY_AGAIN = 25;   // how long Stripe's page can be paid, and how long the same page is handed out again
+const REFUND_TRIES = 12, MAX_GIFTS = 20;  // tries (an hour) before the owner hears about a refund that won't go; free camps waiting for one club
+const STRIPE_API = '2026-12-16.endive', STRIPE_TAG = 'camptally_qwhvzkte';
 const SALT = 'camptally:';
 /* Bindings and secrets. DB: the database. HEALTH_KEY (secret): 32 random bytes in base64, scrambles health notes; if lost, notes
    already saved can't be opened. ADMIN_PASSWORD (secret): manual install page. EMAIL + MAIL_FROM: Cloudflare Email. SITE_URL: this
    site's address, for the links in emails. All three are needed before any queued email goes out.
    OWNER_EMAIL (secret): while it is set the site is a trial. Only that address and the coaches it puts on its list can make an
    account and start a club. Take it away to open the site to everyone.
+   OPEN_TO_ALL=1 ends the trial: everyone can start a club, and OWNER_EMAIL only says who runs the site.
+   STRIPE_KEY + STRIPE_HOOK (secrets), STRIPE_PRICES (like 3900=price_1,2900=price_2) and PAY_FROM (a date): coaches pay for camps. All
+   four are needed; with one missing nobody is charged. Camps made before PAY_FROM are free for good. SELLER: who sells it, for the Terms.
    TURNSTILE_SITEKEY + TURNSTILE_SECRET (secret): Cloudflare's bot check on the parent form. Without both there is no check.
    TESTS ONLY: DEV_CODES=1 shows the sign-in code of made-up example.com addresses on screen. No deployed site has it. */
 
@@ -68,7 +77,7 @@ const boxOf = e => { const [n, d] = e.toLowerCase().split('@'), m = n.replace(/\
 let ensured = false;
 async function ready(env) {
   if (ensured) return;
-  const T = s => env.DB.prepare('CREATE TABLE IF NOT EXISTS ' + s), I = s => env.DB.prepare('CREATE INDEX IF NOT EXISTS ' + s);
+  const T = s => env.DB.prepare('CREATE TABLE IF NOT EXISTS ' + s), I = s => env.DB.prepare('CREATE INDEX IF NOT EXISTS ' + s), U = s => env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ' + s);
   await env.DB.batch([
     T('appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
     T('apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))'),
@@ -87,7 +96,7 @@ async function ready(env) {
     T("orgs (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, logo TEXT, logov TEXT, reply TEXT NOT NULL DEFAULT '', payto TEXT NOT NULL DEFAULT '', by TEXT NOT NULL, created INTEGER NOT NULL)"),
     T("members (org TEXT NOT NULL, uid TEXT NOT NULL, role TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '{}', added INTEGER NOT NULL, PRIMARY KEY (org, uid))"),
     /* d holds the camp's details as JSON; first and last day are columns so lists and clean-up can use them */
-    T("camps (id TEXT PRIMARY KEY, org TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, start TEXT NOT NULL, fin TEXT NOT NULL, d TEXT NOT NULL, waiver TEXT, created INTEGER NOT NULL, wipe TEXT, warned INTEGER, wiped TEXT)"),
+    T("camps (id TEXT PRIMARY KEY, org TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, start TEXT NOT NULL, fin TEXT NOT NULL, d TEXT NOT NULL, waiver TEXT, created INTEGER NOT NULL, wipe TEXT, warned INTEGER, wiped TEXT, due INTEGER, cancelled INTEGER)"),
     /* taken = spots held. The CHECK is what stops two parents getting the same last spot: the database refuses the second one */
     T('cgroups (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, d TEXT NOT NULL, sort INTEGER NOT NULL, price INTEGER NOT NULL, cap INTEGER NOT NULL, taken INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 0, CHECK (taken <= cap AND taken >= 0 AND waiting >= 0))'),
     T('waivers (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, body TEXT NOT NULL, at INTEGER NOT NULL)'),
@@ -104,6 +113,13 @@ async function ready(env) {
     T('msgs (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT NOT NULL REFERENCES camps(id) ON DELETE CASCADE, aud TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, n INTEGER NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
     /* camp day: i and o are the times in and out (0 = taken back), who picked up. ia and oa are when each was tapped: the newest tap wins */
     T("att (org TEXT NOT NULL, camp TEXT NOT NULL, kid TEXT NOT NULL REFERENCES kids(id) ON DELETE CASCADE, day TEXT NOT NULL, i INTEGER NOT NULL DEFAULT 0, ia INTEGER NOT NULL DEFAULT 0, iu TEXT, o INTEGER NOT NULL DEFAULT 0, oa INTEGER NOT NULL DEFAULT 0, ou TEXT, who TEXT NOT NULL DEFAULT '', PRIMARY KEY (kid, day))"),
+    /* what the club pays CampTally for its camps. Not tied to the camp's row, so deleting a camp keeps the payment. kind: free, pay or gift.
+       status: wait, slow (the money is still on its way), dead, paid, asked (wants it back), credit (waits for the next camp), refunded, extra (paid
+       but not needed). todo: 1 a refund still has to be sent, 2 the bank sent it back. start: the camp's first day when it was paid */
+    T("bills (id TEXT PRIMARY KEY, org TEXT NOT NULL, camp TEXT, uid TEXT NOT NULL, kind TEXT NOT NULL, amt INTEGER NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', start TEXT NOT NULL DEFAULT '', sess TEXT, url TEXT, pi TEXT, at INTEGER NOT NULL, paid INTEGER, back INTEGER NOT NULL DEFAULT 0, backat INTEGER, todo INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, auto INTEGER, note TEXT, asked INTEGER, ans TEXT)"),
+    T('stripelog (id TEXT PRIMARY KEY, type TEXT NOT NULL, at INTEGER NOT NULL)'),   // Stripe's messages already dealt with
+    U("bills_free ON bills (uid) WHERE kind = 'free'"), U("bills_one ON bills (camp) WHERE kind != 'free' AND status IN ('paid', 'asked', 'refunded')"),   // one free camp for a person, one payment for a camp
+    I('bills_org ON bills (org, camp)'), I('bills_sess ON bills (sess)'), I('bills_pi ON bills (pi)'), I('bills_status ON bills (status)'), I('bills_todo ON bills (todo)'),
     T('healthlog (id TEXT PRIMARY KEY, org TEXT NOT NULL, kid TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
     I('camps_org ON camps (org)'), I('cgroups_camp ON cgroups (org, camp)'), I('waivers_camp ON waivers (org, camp)'), I('signups_camp ON signups (org, camp)'), I('kids_camp ON kids (org, camp)'), I('kids_signup ON kids (org, signup)'), I('members_uid ON members (uid)'), I('healthlog_kid ON healthlog (org, kid)'), I('pays_signup ON pays (org, signup)'), I('pays_camp ON pays (org, camp)'), I('links_signup ON links (org, signup)'), I('mailq_due ON mailq (status, due)'), I('mailq_camp ON mailq (org, camp)'), I('mailq_signup ON mailq (org, signup)'), I('msgs_camp ON msgs (org, camp)'), I('att_day ON att (org, camp, day)'), I('codes_email ON codes (email)'), I('known_uid ON known (uid)'), I('invites_email ON invites (email)')
   ]);
@@ -115,6 +131,7 @@ async function newColumns(env) {
   const run = q => env.DB.prepare(q).run(), add = async (t, cols) => { for (const c of cols) try { await run('ALTER TABLE ' + t + ' ADD COLUMN ' + c); } catch (x) { if (!/duplicate column/i.test(String(x && x.message))) throw x; } };
   try { await run('SELECT offer, why FROM kids LIMIT 1'); } catch (e) { await add('kids', ['offer INTEGER', 'why TEXT']); }
   try { await run('SELECT wipe, warned, wiped FROM camps LIMIT 1'); } catch (e) { await add('camps', ['wipe TEXT', 'warned INTEGER', 'wiped TEXT']); await run("UPDATE camps SET wipe = MAX(date(fin, '+12 months'), date('now', '+15 days')) WHERE wipe IS NULL"); }
+  try { await run('SELECT due, cancelled FROM camps LIMIT 1'); } catch (e) { await add('camps', ['due INTEGER', 'cancelled INTEGER']); }
   await run('CREATE INDEX IF NOT EXISTS camps_wipe ON camps (wiped, wipe)'); await run('DROP TABLE IF EXISTS logins');   // codes from before t5, good for 10 minutes
 }
 /* The wall between organizers. Every query on an organizer's rows is made here: the organizer id is always ?1, and a query
@@ -128,7 +145,7 @@ function scoped(env, org) {
   };
   return { org, st, first: (sql, ...a) => st(sql, ...a).first(), all: async (sql, ...a) => (await st(sql, ...a).all()).results || [], run: (sql, ...a) => st(sql, ...a).run(), batch: list => env.DB.batch(list) };
 }
-/* The only seven jobs that look across organizers, each named. */
+/* The only jobs that look across organizers, each named. */
 const sys = (env, why, sql, ...a) => env.DB.prepare(sql).bind(...a);
 
 /* fixed-window rate limit, counted in one step so a burst can't slip past it */
@@ -201,7 +218,8 @@ const myOrgs = async (env, uid) => ((await env.DB.prepare('SELECT o.id, o.name, 
 const invitesOf = async (env, u) => ((await env.DB.prepare('SELECT i.id, i.perms, o.name, o.color FROM invites i JOIN orgs o ON o.id = i.org WHERE i.email = ?1 AND i.at > ?2 ORDER BY i.at').bind(u.email, nowMs(env) - INVITE_DAYS * DAY).all()).results || []).map(r => ({ id: r.id, club: r.name, color: r.color, perms: permsOf(r) }));
 /* the trial (see OWNER_EMAIL): who runs the site, and who may start a club. With no owner set, everyone may */
 const siteOwner = env => String(env.OWNER_EMAIL || '').trim().toLowerCase(), isBoss = (env, u) => !!siteOwner(env) && u.email === siteOwner(env);
-const mayStart = async (env, email) => !siteOwner(env) || email === siteOwner(env) || !!(await env.DB.prepare('SELECT 1 FROM coaches WHERE email = ?1').bind(email).first());
+const trialOn = env => !!siteOwner(env) && env.OPEN_TO_ALL !== '1';
+const mayStart = async (env, email) => !trialOn(env) || email === siteOwner(env) || !!(await env.DB.prepare('SELECT 1 FROM coaches WHERE email = ?1').bind(email).first());
 const clubsOf = async (env, u) => Object.assign({ orgs: await myOrgs(env, u.id), invites: await invitesOf(env, u), start: await mayStart(env, u.email) }, isBoss(env, u) ? { boss: true } : {});
 /* a phone's own number (made once, sent only when signing in), kept as a hash together with the address */
 const devKey = async (email, dev) => (/^[a-f0-9]{48}$/.test(dev || '') ? sha('dev:' + email + ':' + dev) : null);
@@ -375,7 +393,8 @@ async function coaches(request, env, p) {
   const u = await who(request, env); if (!u) return bad('signed_out', 401); if (!isBoss(env, u)) return gone();
   if (request.method === 'POST') {
     const { b, err } = await body(request, 5000); if (err) return err; const email = String(b.email || '').trim().toLowerCase();
-    if (p === '/api/site/coaches/remove') await env.DB.prepare('DELETE FROM coaches WHERE email = ?1').bind(email).run();
+    if (p === '/api/site/coaches/give') { if (!(await giveCamp(env, u, String(b.org)))) return gone(); }
+    else if (p === '/api/site/coaches/remove') await env.DB.prepare('DELETE FROM coaches WHERE email = ?1').bind(email).run();
     else {
       if (email.length > 200 || !EMAIL_RE.test(email)) return bad('check', 400, { fields: { email: 'Check this email address' } });
       if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM coaches WHERE email != ?1').bind(email).first()).n >= MAX_COACHES) return bad('too_many');
@@ -383,7 +402,8 @@ async function coaches(request, env, p) {
     }
   } else if (request.method !== 'GET' || p !== '/api/site/coaches') return gone();
   const l = (await env.DB.prepare('SELECT c.email, EXISTS (SELECT 1 FROM users u WHERE u.email = c.email) AS j FROM coaches c ORDER BY c.at DESC, c.email').all()).results || [];
-  return json({ ok: true, coaches: l.map(x => ({ email: x.email, joined: !!x.j })) });
+  const g = (await sys(env, 'camps given away', "SELECT o.id, o.name, u.email, (SELECT COUNT(*) FROM bills b WHERE b.org = o.id AND b.kind = 'gift' AND b.status = 'credit') AS gifts FROM orgs o JOIN users u ON u.id = o.by WHERE u.email = ?1 OR u.email IN (SELECT email FROM coaches) ORDER BY o.created", u.email).all()).results || [], of = e => g.filter(x => x.email === e).map(x => ({ id: x.id, name: x.name, gifts: x.gifts }));
+  return json({ ok: true, pay: payOn(env), mine: of(u.email), coaches: l.map(x => ({ email: x.email, joined: !!x.j, clubs: of(x.email) })) });
 }
 /* a logo is checked by its first bytes, whatever it says it is; SVG is refused because it can carry code */
 /* a club's name goes in emails to people who may not know it, so it can't be, or hold, a web address */
@@ -445,7 +465,7 @@ function groupFields(b) {
 const slugOf = name => (name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'camp') + '-' + [...crypto.getRandomValues(new Uint8Array(5))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 /* a group with a waitlist shows 0 left, so nobody jumps the line when a spot frees up */
 const groupOut = g => Object.assign({ id: g.id, cap: g.cap, price: g.price, taken: g.taken, waiting: g.waiting, left: g.waiting ? 0 : g.cap - g.taken }, JSON.parse(g.d));
-const campOut = (c, groups, waiver) => Object.assign({ id: c.id, slug: c.slug, status: c.status, name: c.name, start: c.start, end: c.fin, created: c.created, wipe: c.wipe, wiped: c.wiped || '' }, { keep: 12 }, JSON.parse(c.d), { in: groups.reduce((n, g) => n + g.taken, 0), waiting: groups.reduce((n, g) => n + g.waiting, 0), cap: groups.reduce((n, g) => n + g.cap, 0), groups: groups.map(groupOut), waiver: waiver ? { id: waiver.id, text: waiver.body, at: waiver.at } : null });
+const campOut = (c, groups, waiver) => { const { began, ...d } = JSON.parse(c.d); return Object.assign({ id: c.id, slug: c.slug, status: c.status, name: c.name, start: c.start, end: c.fin, created: c.created, wipe: c.wipe, wiped: c.wiped || '', cancelled: c.cancelled || null }, { keep: 12 }, d, { in: groups.reduce((n, g) => n + g.taken, 0), waiting: groups.reduce((n, g) => n + g.waiting, 0), cap: groups.reduce((n, g) => n + g.cap, 0), groups: groups.map(groupOut), waiver: waiver ? { id: waiver.id, text: waiver.body, at: waiver.at } : null }); };
 async function getCamp(q, id) {
   const c = await q.first('SELECT * FROM camps WHERE org = ?1 AND id = ?2', id); if (!c) return null;
   const [g, w] = [await q.all('SELECT * FROM cgroups WHERE org = ?1 AND camp = ?2 ORDER BY sort, id', id), c.waiver ? await q.first('SELECT * FROM waivers WHERE org = ?1 AND id = ?2', c.waiver) : null];
@@ -459,7 +479,7 @@ const wipeOf = (fin, keep, t) => { const w = addMonths(fin, KEEP.includes(keep) 
 const newGroupSt = (q, id, camp, g, sort, taken, waiting) => q.st('INSERT INTO cgroups (id, org, camp, d, sort, price, cap, taken, waiting) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9)', id, camp, JSON.stringify(g.d), sort, g.price, g.cap, taken || 0, waiting || 0);
 const newWaiverSt = (q, id, camp, text, at) => q.st('INSERT INTO waivers (id, org, camp, body, at) VALUES (?2, ?1, ?3, ?4, ?5)', id, camp, text, at);
 /* what a parent may see of a camp and its club */
-const publicCamp = (camp, o) => { const { id, created, in: n, waiting, cap, groups, payNote, waiver, keep, wiped, ...c } = camp; return { club: { name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null }, camp: Object.assign(c, { groups: groups.map(({ cap, taken, waiting, ...g }) => g), waiver: waiver ? { id: waiver.id, text: waiver.text } : null }) }; };
+const publicCamp = (camp, o) => { const { id, created, in: n, waiting, cap, groups, payNote, waiver, keep, wiped, cancelled, ...c } = camp; return { club: { name: o.name, color: o.color, logo: o.logov ? '/logo/' + o.id + '?v=' + o.logov : null }, camp: Object.assign(c, { groups: groups.map(({ cap, taken, waiting, ...g }) => g), waiver: waiver ? { id: waiver.id, text: waiver.text } : null }) }; };
 
 /* ---------- the organizer's routes. who: any = helpers too, owner = the organizer, health = allowed to open health notes, pay = allowed to see and record payments, checkin = allowed to run camp day ---------- */
 const ROUTES = [
@@ -467,10 +487,16 @@ const ROUTES = [
   ['PUT', 'club', 'owner', saveClub],
   ['GET', 'camps', 'any', listCamps],
   ['POST', 'camps', 'owner', makeCamp],
-  ['GET', 'camps/:camp', 'any', async x => json({ camp: x.camp.out })],
+  ['GET', 'camps/:camp', 'any', async x => json({ camp: await campFor(x) })],
   ['PUT', 'camps/:camp', 'owner', saveCamp],
   ['GET', 'camps/:camp/preview', 'any', async x => json(publicCamp(x.camp.out, x.orgRow))],
   ['POST', 'camps/:camp/status', 'owner', setStatus],
+  ['POST', 'camps/:camp/pay', 'owner', startPay],
+  ['POST', 'camps/:camp/paid', 'owner', checkPaid],
+  ['GET', 'camps/:camp/cancel', 'owner', cancelView],
+  ['POST', 'camps/:camp/cancel', 'owner', cancelCamp],
+  ['GET', 'bills', 'owner', listBills],
+  ['POST', 'bills/:bill/ask', 'owner', askBack],
   ['POST', 'camps/:camp/copy', 'owner', copyCamp],
   ['POST', 'camps/:camp/delete', 'owner', deleteCamp],
   ['POST', 'camps/:camp/remove', 'owner', removeFamilies],
@@ -494,7 +520,7 @@ const ROUTES = [
   ['GET', 'camps/:camp/mail', 'owner', mailLog],
   ['POST', 'camps/:camp/mail/check', 'owner', checkMessage],
   ['POST', 'camps/:camp/mail', 'owner', sendMessage],
-  ['GET', 'camps/:camp/roster', 'checkin', async x => json(await rosterOf(x))],
+  ['GET', 'camps/:camp/roster', 'checkin', roster],
   ['GET', 'camps/:camp/day', 'checkin', dayList],
   ['POST', 'camps/:camp/day', 'checkin', dayMarks],
   ['GET', 'team', 'owner', listTeam],
@@ -507,12 +533,14 @@ const ROUTES = [
   ['GET', 'backup', 'owner', backup],
   ['POST', 'restore', 'owner', restore],
 ];
+/* what stops once a camp is cancelled. Check-ins a phone still had to send are taken */
+const ENDED = new Set([saveCamp, setStatus, startPay, makeGroup, saveGroup, deleteGroup, saveWaiver, checkMessage, sendMessage, roster, dayList, moveSpot, moveGroup, privateLink]);
 const MATCH = ROUTES.map(([m, p, need, fn]) => ({ m, need, fn, keys: [...p.matchAll(/:(\w+)/g)].map(k => k[1]), re: new RegExp('^' + p.replace(/:(\w)\w*/g, '($1[a-f0-9]{16})') + '$') }));
 async function organizer(request, env, path, url, ctx) {
   const u = await who(request, env); if (!u) return bad('signed_out', 401);
   const m = /^(o[a-f0-9]{16})\/(.+)$/.exec(path); if (!m) return gone();
   /* someone who is not in this club gets the same answer as for a club that does not exist */
-  const row = await env.DB.prepare('SELECT o.id, o.name, o.color, o.logov, o.reply, o.payto, m.role, m.perms FROM members m JOIN orgs o ON o.id = m.org WHERE m.org = ?1 AND m.uid = ?2').bind(m[1], u.id).first(); if (!row) return gone();
+  const row = await env.DB.prepare('SELECT o.id, o.name, o.color, o.logov, o.reply, o.payto, o.by, m.role, m.perms FROM members m JOIN orgs o ON o.id = m.org WHERE m.org = ?1 AND m.uid = ?2').bind(m[1], u.id).first(); if (!row) return gone();
   for (const r of MATCH) {
     if (r.m !== request.method) continue; const k = r.re.exec(m[2]); if (!k) continue;
     const x = { env, url, u, ctx, q: scoped(env, row.id), orgRow: row, club: orgOut(row, row), t: nowMs(env) }, id = {}; r.keys.forEach((n, i) => { id[n] = k[i + 1]; });
@@ -521,6 +549,8 @@ async function organizer(request, env, path, url, ctx) {
     if (id.camp && !(x.camp = await getCamp(x.q, id.camp))) return gone();
     if (id.group && !(x.group = x.camp.groups.find(g => g.id === id.group))) return gone();
     if (id.kid && !(x.kid = await x.q.first('SELECT * FROM kids WHERE org = ?1 AND id = ?2', id.kid))) return gone();
+    if (ENDED.has(r.fn) && (id.kid ? await x.q.first("SELECT 1 FROM camps WHERE org = ?1 AND id = ?2 AND status = 'cancelled'", x.kid.camp) : x.camp.row.status === 'cancelled')) return bad('cancelled', 409);
+    if (id.bill && !(x.bill = await x.q.first('SELECT * FROM bills WHERE org = ?1 AND id = ?2', id.bill))) return gone();
     if (id.pay && !(x.pay = await x.q.first('SELECT * FROM pays WHERE org = ?1 AND id = ?2 AND signup = ?3', id.pay, x.kid.signup))) return gone();
     if (id.user && !(x.member = await x.q.first('SELECT m.uid, m.role, u.email FROM members m JOIN users u ON u.id = m.uid WHERE m.org = ?1 AND m.uid = ?2', id.user))) return gone();
     if (id.invite && !(x.invite = await x.q.first('SELECT * FROM invites WHERE org = ?1 AND id = ?2', id.invite))) return gone();
@@ -536,34 +566,42 @@ async function saveClub(x) {
 }
 async function listCamps(x) {
   const c = await x.q.all('SELECT * FROM camps WHERE org = ?1 ORDER BY start DESC, created DESC'), g = await x.q.all('SELECT * FROM cgroups WHERE org = ?1 ORDER BY sort, id'), by = {};
-  g.forEach(r => (by[r.camp] = by[r.camp] || []).push(r));
-  return json({ camps: c.map(r => { const o = campOut(r, by[r.id] || [], null); return { id: o.id, slug: o.slug, status: o.status, name: o.name, start: o.start, end: o.end, place: o.place, in: o.in, waiting: o.waiting, cap: o.cap, groups: o.groups.map(y => ({ id: y.id, name: y.name })) }; }) });
+  g.forEach(r => (by[r.camp] = by[r.camp] || []).push(r)); const owes = payOn(x.env) && x.club.role === 'owner' ? await owing(x.q) : null;
+  return json({ camps: c.map(r => { const o = campOut(r, by[r.id] || [], null); const w = owes && owes.find(y => y.id === o.id); return Object.assign({ id: o.id, slug: o.slug, status: o.status, name: o.name, start: o.start, end: o.end, place: o.place, in: o.in, waiting: o.waiting, cap: o.cap, groups: o.groups.map(y => ({ id: y.id, name: y.name })) }, owes ? { due: w ? w.due : null, over: !!w && w.due <= x.t } : {}); }) });
 }
 async function campRoom(x) { const n = await x.q.first('SELECT COUNT(*) AS n FROM camps WHERE org = ?1'); return n.n >= MAX_CAMPS ? bad('too_many') : (await allow(x.env, 'nc:' + x.club.id, 60, DAY)) ? null : bad('slow_down', 429); }
 async function makeCamp(x) {
   const r = campFields(x.b); if (r.fields) return bad('check', 400, { fields: r.fields }); const no = await campRoom(x); if (no) return no;
-  const id = newId('c'); await newCampSt(x.q, id, r.c, r.d, x.t).run(); return json({ ok: true, camp: (await getCamp(x.q, id)).out });
+  const id = newId('c'); await newCampSt(x.q, id, r.c, r.d, x.t).run(); return json({ ok: true, camp: await campFor(x, id) });
 }
-const again = async x => json({ ok: true, camp: (await getCamp(x.q, x.camp.row.id)).out });
+/* a camp as the organizer sees it: with what it costs, where coaches pay */
+async function campFor(x, id) { const c = id ? await getCamp(x.q, id) : x.camp, pay = await payOf(x, c); return pay ? Object.assign(c.out, { pay }) : c.out; }
+const again = async x => json({ ok: true, camp: await campFor(x, x.camp.row.id) });
 async function saveCamp(x) {
   const o = x.camp.row, r = campFields(x.b, { name: o.name, start: o.start, end: o.fin, d: JSON.parse(o.d) }); if (r.fields) return bad('check', 400, { fields: r.fields });
+  /* one payment is one camp: after its first day a camp can't wander off to next year, in one step or in many */
+  if (payOn(x.env) && o.status !== 'draft') {
+    const b = r.d.began || (o.start <= dayOf(x.t) ? [o.start, o.fin] : null), f = {}, m = 'It has begun, so it can move ' + MOVE_DAYS + ' days at most. For next year, copy the camp'; if (b) { r.d.began = b; if (r.c.start > addDays(b[0], MOVE_DAYS)) f.start = m; if (r.c.end > addDays(b[1], MOVE_DAYS)) f.end = m; }
+    if (Object.keys(f).length) return bad('check', 400, { fields: f });
+  }
   const st = [x.q.st('UPDATE camps SET name = ?3, start = ?4, fin = ?5, d = ?6 WHERE org = ?1 AND id = ?2', o.id, r.c.name, r.c.start, r.c.end, JSON.stringify(r.d))];
   if (r.c.end !== o.fin || r.d.keep !== x.camp.out.keep) st.push(x.q.st('UPDATE camps SET wipe = ?3, warned = NULL, wiped = NULL WHERE org = ?1 AND id = ?2', o.id, wipeOf(r.c.end, r.d.keep, x.t)));
   await x.q.batch(st); return again(x);
 }
+const notReady = x => { const need = []; if (!x.camp.groups.length) need.push('groups'); if (addDays(x.camp.row.fin, 1) < dayOf(x.t)) need.push('dates'); return need; };
 async function setStatus(x) {
   const s = x.b.status; if (!['open', 'closed'].includes(s)) return bad('bad_request');
-  if (s === 'open') { const need = []; if (!x.camp.groups.length) need.push('groups'); if (addDays(x.camp.row.fin, 1) < new Date(x.t).toISOString().slice(0, 10)) need.push('dates'); if (need.length) return bad('not_ready', 409, { need }); }
-  await x.q.run('UPDATE camps SET status = ?3 WHERE org = ?1 AND id = ?2', x.camp.row.id, s); return again(x);
+  if (s === 'open') { const need = notReady(x); if (need.length) return bad('not_ready', 409, { need }); const no = await coverCamp(x); if (no) return no; }
+  await x.q.run("UPDATE camps SET status = ?3 WHERE org = ?1 AND id = ?2 AND status != 'cancelled'", x.camp.row.id, s); if (s === 'open' && payOn(x.env)) { await x.q.batch(await overSt(x.env, x.q, x.camp.row.id, FREE_KIDS + 1, x.t)); x.ctx.waitUntil(sendMails(x.env, 5)); } return again(x);
 }
 /* last year's camp again: same weekdays (52 weeks later), as a draft, with none of the kids */
 async function copyCamp(x) {
   const no = await campRoom(x); if (no) return no;
-  const o = x.camp.row, d = JSON.parse(o.d), today = new Date(x.t).toISOString().slice(0, 10), id = newId('c'); let by = 364; while (addDays(o.start, by) < today) by += 364;
+  const o = x.camp.row, { began, ...d } = JSON.parse(o.d), today = new Date(x.t).toISOString().slice(0, 10), id = newId('c'); let by = 364; while (addDays(o.start, by) < today) by += 364;
   const mv = v => (v ? addDays(v, by) : ''), w = x.camp.waiver, wid = w ? newId('w') : null; d.payBy = mv(d.payBy);
   await x.q.batch([newCampSt(x.q, id, { name: o.name, start: mv(o.start), end: mv(o.fin) }, d, x.t, wid), ...(w ? [newWaiverSt(x.q, wid, id, w.body, x.t)] : []),
     ...x.camp.groups.map((g, i) => { const gd = JSON.parse(g.d); gd.start = mv(gd.start); gd.end = mv(gd.end); return newGroupSt(x.q, newId('g'), id, { d: gd, price: g.price, cap: g.cap }, i); })]);
-  return json({ ok: true, camp: (await getCamp(x.q, id)).out });
+  return json({ ok: true, camp: await campFor(x, id) });
 }
 async function deleteCamp(x) {
   const n = s => line(s, 80).toLowerCase(); if (n(x.b.name) !== n(x.camp.row.name)) return bad('name_mismatch');
@@ -671,8 +709,8 @@ async function fixEmail(x) {
 }
 async function moveSpot(x) {
   const { do: what, from } = x.b; if (!Object.hasOwn(MOVES, String(what)) || what === 'no') return bad('bad_request');
-  const o = { raise: x.b.raise === true }; if (what === 'offer') { await lapse(x.q, x.t); o.until = x.t + OFFER_HOURS * 3600000; const c = await x.q.first('SELECT d FROM camps WHERE org = ?1 AND id = ?2', x.kid.camp); o.sib = JSON.parse(c.d).sib || 0; }
-  const r = await move(x.q, x.kid, what, String(from), o); if (r !== 'ok') return bad(r, 409);
+  const o = { raise: x.b.raise === true }; if (what === 'offer') { const no = await late(x, x.kid.camp); if (no) return no; await lapse(x.q, x.t); o.until = x.t + OFFER_HOURS * 3600000; const c = await x.q.first('SELECT d FROM camps WHERE org = ?1 AND id = ?2', x.kid.camp); o.sib = JSON.parse(c.d).sib || 0; }
+  const r = await move(x.q, x.kid, what, String(from), o); if (r !== 'ok') return bad(r, 409); if (payOn(x.env) && MOVES[what][from][1] > 0) { await x.q.batch(await overSt(x.env, x.q, x.kid.camp, 1, x.t)); x.ctx.waitUntil(sendMails(x.env, 5)); }
   return json(Object.assign({ ok: true }, what === 'offer' ? { until: o.until, link: await freshLink(x.q, x.kid.signup, x.t, x.url.origin), mail: await mailFamily(x, 'offer', { kid: x.kid.id, tz: tzOf(x.b.tz) }) } : {}));
 }
 /* to another group of the same camp. Both groups' counts and the child change together, or nothing does */
@@ -753,7 +791,15 @@ async function compose(env, q, m, t) {
   const out = (subject, parts, foot, inbox, cl) => Object.assign({ subject: line(subject, 150), from, reply }, letter(cl || club, parts, foot, inbox)), own = { name: 'CampTally', color: '#1f3264' };
   if (m.kind === 'invite') { const h = await q.first('SELECT id FROM invites WHERE org = ?1 AND email = ?2', m.addr); if (!h) return null;
     return out(o.name + ' asked you to help run camp', [{ h: o.name + ' asked you to help' }, { p: 'They use CampTally for camp sign-up and camp day.' }, { p: 'To say yes or no, open it on your phone and sign in with this email address. A 6-digit code comes by email, so there is no password.' }, { btn: ['Open CampTally', site] }], 'If you don\'t know ' + o.name + ', ignore this email. You are not in their club unless you say yes.'); }
+  const site1 = (subject, parts, foot, re) => Object.assign(out(subject, parts, foot, '', own), { from: 'CampTally', reply: re });
+  /* to who runs the site: something about a payment needs them */
+  if (m.kind === 'own') { const w = OWNER_NEWS[d.what](d, o); return site1(w[0], [{ h: w[0] }, ...w.slice(1).map(p => ({ p })), { btn: ['Open CampTally', site] }], 'You get this because you run CampTally.', d.what === 'ask' ? o.own : undefined); }
+  if (m.kind === 'answer') return site1('Your refund request for ' + d.name, [{ h: 'About your refund' }, { p: ANSWERS[d.a](d) }, { btn: ['Open CampTally', site] }], 'You asked about this in CampTally.');
   const c = m.camp ? await getCamp(q, m.camp) : null; if (!c) return null; const camp = c.out;
+  if (m.kind === 'due') { const w = (await owing(q)).find(y => y.id === m.camp); if (!w) return null; const by = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Winnipeg' }).format(w.due);
+    return site1(camp.name + ' has grown past ' + FREE_KIDS + ' athletes', [{ h: camp.name + ' has ' + camp.in + ' athletes' }, { p: 'Your free camp covers up to ' + FREE_KIDS + '. With more, this camp is ' + moneyOut(await priceOf(q)) + '. Nobody was turned away.' }, { p: 'Please pay by ' + by + '. After that, new sign-ups, emails to groups, the Excel file and opening another camp wait until it is paid. Camp day always works.' }, { btn: ['Open the camp', site + '/?camp=' + m.camp] }], 'Back at ' + FREE_KIDS + ' athletes or fewer, there is nothing to pay.'); }
+  if (m.kind === 'cancel') { const s = await q.first('SELECT id FROM signups WHERE org = ?1 AND id = ?2', m.signup); if (!s || camp.status !== 'cancelled') return null; const w = cancelWords(camp, o.name); return out(w.subject, [{ h: w.subject }, ...w.body.map(p => ({ p })), { btn: ['See your sign-up', await freshLink(q, s.id, t, site)] }], w.foot); }
+  if (camp.status === 'cancelled' && m.kind !== 'warn') return null;
   if (m.kind === 'warn') { const n = await q.first('SELECT COUNT(*) AS n FROM signups WHERE org = ?1 AND camp = ?2', m.camp); if (!n.n) return null;
     return Object.assign(out(camp.name + ': families\' details are deleted on ' + dOut(camp.wipe), [{ h: 'Save what you need by ' + dOut(camp.wipe) }, { p: 'On ' + dOut(camp.wipe) + ', ' + camp.wipe.slice(0, 4) + ', CampTally deletes the families\' details for ' + camp.name + ': kids, contacts, signed waivers, payments and check-ins.' }, { p: 'If you need any of it, open the camp and save the Excel file and the signed waivers first. The camp\'s own setup stays, so you can still copy it.' }, { btn: ['Open the camp', site + '/?camp=' + m.camp] }], 'You can choose another date on the camp\'s page, under Clean-up.', '', own), { from: 'CampTally', reply: undefined }); }
   if (m.kind === 'msg') {
@@ -792,11 +838,13 @@ async function audience(x, aud) {
 }
 function messageFields(b) { const f = {}, v = { subject: line(b.subject, 100), body: para(b.body, 5000) }; if (!v.subject) f.subject = 'Give it a subject'; if (!v.body) f.body = 'Type your message'; return { v, f }; }
 async function checkMessage(x) {
+  const no = await late(x, x.camp.row.id); if (no) return no;
   const { v, f } = messageFields(x.b); if (Object.keys(f).length) return bad('check', 400, { fields: f }); const a = await audience(x, x.b.to); if (!a) return bad('bad_request');
   return json(Object.assign({ n: a.list.length, kids: a.kids, restored: a.restored, from: x.club.name, reply: x.club.reply || (await ownerMail(x)), on: mailOn(x.env) }, v));
 }
 const ownerMail = async x => (await x.env.DB.prepare('SELECT u.email FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(x.club.id).first()).email;
 async function sendMessage(x) {
+  const no = await late(x, x.camp.row.id); if (no) return no;
   const { v, f } = messageFields(x.b), id = x.camp.row.id; if (Object.keys(f).length) return bad('check', 400, { fields: f }); if (!/^[a-f0-9]{32}$/.test(x.b.once || '')) return bad('bad_request'); if (!mailOn(x.env)) return bad('email_not_set_up', 503);
   const mid = 'm' + (await sha('msg:' + x.q.org + ':' + id + ':' + x.b.once)).slice(0, 16), had = await x.q.first('SELECT n FROM msgs WHERE org = ?1 AND id = ?2', mid); if (had) return json({ ok: true, n: had.n });
   const a = await audience(x, x.b.to); if (!a) return bad('bad_request'); if (!a.list.length) return bad('nobody', 409);
@@ -816,6 +864,182 @@ async function mailLog(x) {
   const num = (i, f) => c.filter(r => r.m === i && f(r)).reduce((t, r) => t + r.n, 0);
   return json({ on: mailOn(x.env), hold: h && Number(h.v) > x.t ? Number(h.v) : null, msgs: m.map(r => Object.assign(r, { sent: num(r.id, y => y.status === 'sent'), wait: num(r.id, y => y.status === 'wait' || y.status === 'send'), no: num(r.id, y => y.status === 'no' && y.why !== 'old') })),
     bad: await x.q.all("SELECT q.addr, q.kind, q.why, q.at, s.d ->> '$.parent.name' AS name FROM mailq q LEFT JOIN signups s ON s.id = q.signup WHERE q.org = ?1 AND q.camp = ?2 AND q.status = 'no' AND q.why != 'old' ORDER BY q.at DESC LIMIT 60", id) });
+}
+
+/* ---------- what coaches pay for a camp. A camp counts as paid only after Stripe itself was asked. The phone never says what it costs ---------- */
+const priceIds = env => new Map(String(env.STRIPE_PRICES || '').split(',').map(p => p.split('=').map(v => v.trim())).filter(p => /^\d+$/.test(p[0]) && p[1]).map(p => [Number(p[0]), p[1]]));
+const payFrom = env => Date.parse(env.PAY_FROM || '') || 0;
+const payOn = env => { if (!env.STRIPE_KEY || !env.STRIPE_HOOK || !env.SITE_URL || !payFrom(env)) return false; const m = priceIds(env); return m.has(PRICE_FIRST) && m.has(PRICE_NEXT); };
+const COVERS = ['paid', 'asked', 'refunded'], COVER = "kind != 'free' AND status IN ('paid', 'asked', 'refunded')";   // refunded by hand: that camp keeps running
+/* camps the club has paid for and didn't get back. Free and given ones don't count */
+const priceOf = async q => ((await q.first("SELECT COUNT(*) AS n FROM bills WHERE org = ?1 AND kind = 'pay' AND status IN ('paid', 'asked', 'credit')")).n < FIRST_CAMPS ? PRICE_FIRST : PRICE_NEXT);
+/* free camps that grew past their limit and aren't paid yet */
+const owing = q => q.all('SELECT id, name, due FROM camps WHERE org = ?1 AND due IS NOT NULL AND status != \'cancelled\' AND (SELECT COALESCE(SUM(taken), 0) FROM cgroups WHERE org = ?1 AND camp = camps.id) > ' + FREE_KIDS + ' AND NOT EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND camp = camps.id AND ' + COVER + ') ORDER BY due');
+const payFirst = async (x, c) => bad('pay_first', 402, { camp: { id: c.id, name: c.name }, price: await priceOf(x.q) });
+/* the answer for things that wait until a late camp is paid. Never asked for camp day, contacts or health notes */
+async function late(x, camp) { if (!payOn(x.env)) return null; const c = (await owing(x.q)).find(y => y.id === camp && y.due <= x.t); return c ? payFirst(x, c) : null; }
+/* runs with whatever adds athletes. by: how many came. The first time past the limit starts the week; past it again later leaves at least a day.
+   The email joins the queue in the same step, so there is one, however many sign up at once */
+async function overSt(env, q, camp, by, t) {
+  const first = t + DUE_DAYS * DAY, more = t + DAY, off = mailOn(env) ? null : 'off', n = '(SELECT COALESCE(SUM(taken), 0) FROM cgroups WHERE org = ?1 AND camp = ?2)';
+  return [q.st('UPDATE camps SET due = CASE WHEN due IS NULL THEN ?3 ELSE MAX(due, ?4) END WHERE org = ?1 AND id = ?2 AND ' + n + ' > ' + FREE_KIDS + ' AND (due IS NULL OR ' + n + ' - ?5 <= ' + FREE_KIDS + ") AND EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND camp = ?2 AND kind = 'free') AND NOT EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND camp = ?2 AND " + COVER + ')', camp, first, more, by),
+    q.st("INSERT INTO mailq (id, org, camp, kind, addr, status, why, due, at) SELECT ?3, ?1, c.id, 'due', u.email, ?4, ?5, ?6, ?6 FROM camps c JOIN orgs o ON o.id = c.org JOIN users u ON u.id = o.by WHERE c.org = ?1 AND c.id = ?2 AND c.due IN (?7, ?8) ON CONFLICT(id) DO NOTHING", camp, await mailId(q.org, 'due:' + camp + ':' + t), off ? 'no' : 'wait', off, t, first, more)];
+}
+const billOut = b => ({ id: b.id, camp: b.camp, name: b.name, start: b.start, kind: b.kind, amt: b.amt, status: b.status, at: b.at, paid: b.paid, back: b.back, backat: b.backat, todo: b.todo > 0, asked: b.asked, ans: b.ans });
+/* what opening a camp would use up: the organizer's one free camp, a payment or a gift that waits, or money */
+async function nextCover(x) {
+  if (!(await sys(x.env, 'free camp used', "SELECT 1 FROM bills WHERE uid = ?1 AND kind = 'free'", x.orgRow.by).first())) return 'free';
+  const w = await x.q.first("SELECT kind FROM bills WHERE org = ?1 AND status = 'credit' ORDER BY kind = 'pay' DESC, at, id LIMIT 1"); return w ? (w.kind === 'pay' ? 'credit' : 'gift') : 'pay';
+}
+/* how one camp stands. Null where coaches don't pay, and for helpers */
+async function payOf(x, camp) {
+  if (!payOn(x.env) || x.club.role !== 'owner') return null; const c = camp.row, b = await x.q.all('SELECT * FROM bills WHERE org = ?1 AND camp = ?2 ORDER BY at', c.id), live = b.find(r => r.kind !== 'free' && COVERS.includes(r.status));
+  const cover = live ? (live.kind === 'pay' ? 'paid' : 'given') : c.created < payFrom(x.env) ? 'old' : b.some(r => r.kind === 'free') ? 'free' : '', w = cover === 'free' && c.due ? (await owing(x.q)).find(y => y.id === c.id) : null;
+  return { cover, next: cover || c.status === 'cancelled' ? null : await nextCover(x), price: await priceOf(x.q), max: FREE_KIDS, wait: !live && b.some(r => r.status === 'slow' || (r.status === 'wait' && r.sess && x.t - r.at < (PAY_MINUTES + 5) * 60000)), slow: !live && b.some(r => r.status === 'slow'), due: w ? w.due : null, over: !!w && w.due <= x.t, bill: live && live.kind === 'pay' ? billOut(live) : null };
+}
+/* before a camp opens: something has to cover it. Null when it is covered, else the answer for the phone */
+async function coverCamp(x) {
+  const p = await payOf(x, x.camp), c = x.camp.row; if (!p || (p.cover && !p.over)) return null; if (p.over) return payFirst(x, c);
+  const o = (await owing(x.q)).find(y => y.due <= x.t); if (o) return payFirst(x, o);
+  if (p.next === 'free') { await x.q.run("INSERT INTO bills (id, org, camp, uid, kind, amt, status, name, start, at) VALUES (?2, ?1, ?3, ?4, 'free', 0, 'free', ?5, ?6, ?7) ON CONFLICT DO NOTHING", newId('b'), c.id, x.orgRow.by, c.name, c.start, x.t); }
+  else if (p.next !== 'pay') await x.q.run("UPDATE bills SET status = 'paid', camp = ?2, name = ?3, start = ?4, asked = NULL, note = NULL, ans = NULL WHERE org = ?1 AND id = (SELECT id FROM bills WHERE org = ?1 AND status = 'credit' ORDER BY kind = 'pay' DESC, at, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND camp = ?2 AND " + COVER + ')', c.id, c.name, c.start);
+  /* two camps opened at the same moment may both have wanted the same one */
+  return p.next !== 'pay' && (await payOf(x, x.camp)).cover ? null : bad('pay', 402, { price: await priceOf(x.q) });
+}
+
+/* Stripe, without a library. Trouble of any kind is thrown; what Stripe said is never shown and the key never logged */
+async function stripe(env, method, path, form, once) {
+  const r = await fetch('https://api.stripe.com/v1/' + path, { method, signal: AbortSignal.timeout(12000), headers: Object.assign({ Authorization: 'Bearer ' + env.STRIPE_KEY, 'Stripe-Version': STRIPE_API }, form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}, once ? { 'Idempotency-Key': once } : {}), body: form ? new URLSearchParams(form).toString() : undefined });
+  const j = await r.json().catch(() => ({})); if (r.ok) return j; const e = new Error('stripe ' + r.status + ' ' + line(j.error && (j.error.code || j.error.type), 60)); e.code = j.error && j.error.code; throw e;
+}
+const waiting = (q, camp) => q.all("SELECT * FROM bills WHERE org = ?1 AND camp = ?2 AND status IN ('wait', 'slow') AND sess IS NOT NULL ORDER BY at DESC", camp);
+async function startPay(x) {
+  if (!payOn(x.env)) return gone(); const c = x.camp.row, p = await payOf(x, x.camp); if (p.cover && p.cover !== 'free') return bad('already_paid', 409);
+  if (!p.cover) { const need = notReady(x); if (need.length) return bad('not_ready', 409, { need }); const o = (await owing(x.q)).find(y => y.due <= x.t); if (o) return payFirst(x, o); if (p.next !== 'pay') { x.b = { status: 'open' }; return setStatus(x); } }
+  if (!(await allow(x.env, 'py:' + x.club.id, 40, 3600000))) return bad('slow_down', 429); let id;
+  try {
+    const w = await waiting(x.q, c.id); for (const b of w) await settle(x.env, b);   // paid already, and only the way back was lost?
+    const camp = await campFor(x, c.id); if (camp.pay.cover === 'paid') return json({ ok: true, paid: true, camp }); if (camp.pay.slow) return bad('pay_slow', 409);
+    const amt = camp.pay.price, now = await waiting(x.q, c.id), same = now.find(b => b.url && b.amt === amt && x.t - b.at < PAY_AGAIN * 60000); if (same) return json({ ok: true, url: same.url });
+    id = newId('b'); await x.q.run("INSERT INTO bills (id, org, camp, uid, kind, amt, status, name, start, at) VALUES (?2, ?1, ?3, ?4, 'pay', ?5, 'wait', ?6, ?7, ?8)", id, c.id, x.u.id, amt, c.name, c.start, x.t);
+    /* Stripe learns the club's number, ours for the payment, and the coach's email. Nothing about the camp or its families */
+    const s = await stripe(x.env, 'POST', 'checkout/sessions', { mode: 'payment', 'line_items[0][price]': priceIds(x.env).get(amt), 'line_items[0][quantity]': '1', client_reference_id: id, customer_email: x.u.email, 'metadata[club]': x.club.id, 'metadata[bill]': id, 'payment_intent_data[metadata][bill]': id, 'adaptive_pricing[enabled]': 'false', integration_identifier: STRIPE_TAG, expires_at: String(Math.floor(x.t / 1000) + PAY_MINUTES * 60), success_url: x.env.SITE_URL + '/paid?camp=' + c.id, cancel_url: x.env.SITE_URL + '/?camp=' + c.id }, 'ct-pay-' + id);
+    if (!/^cs_[A-Za-z0-9_]+$/.test(s.id) || !/^https:\/\/[a-z0-9.-]+\//.test(s.url)) throw new Error('stripe answer');
+    await x.q.run('UPDATE bills SET sess = ?3, url = ?4 WHERE org = ?1 AND id = ?2', id, s.id, s.url); return json({ ok: true, url: s.url });
+  } catch (e) { console.error('payment not started', String(e && e.message || e).slice(0, 120)); if (id) await x.q.run("UPDATE bills SET status = 'dead' WHERE org = ?1 AND id = ?2 AND sess IS NULL", id); return bad('pay_down', 503); }
+}
+/* the coach is back in the app: ask Stripe now, instead of waiting for its message */
+async function checkPaid(x) {
+  if (!payOn(x.env)) return gone(); if (!(await allow(x.env, 'pc:' + x.club.id, 300, 3600000))) return bad('slow_down', 429);
+  for (const b of await waiting(x.q, x.camp.row.id)) try { await settle(x.env, b); } catch (e) { console.error('payment not checked', String(e && e.message || e).slice(0, 120)); } return again(x);
+}
+/* asks Stripe how one payment stands and writes it down, as often as anyone likes: only the first time does something */
+async function settle(env, b, failed) {
+  const s = await stripe(env, 'GET', 'checkout/sessions/' + b.sess), q = scoped(env, b.org), t = nowMs(env);
+  if (s.payment_status !== 'paid') { await q.run("UPDATE bills SET status = ?3 WHERE org = ?1 AND id = ?2 AND status IN ('wait', 'slow')", b.id, failed || s.status === 'expired' ? 'dead' : s.status === 'complete' ? 'slow' : 'wait'); return; }
+  const right = s.mode === 'payment' && s.currency === 'cad' && s.amount_total === b.amt && s.client_reference_id === b.id; if (!right) console.error('payment does not match', b.id);
+  await q.batch([
+    /* the camp is gone, cancelled or paid already: the money isn't needed and goes back */
+    q.st("UPDATE bills SET pi = ?3, paid = ?4, url = NULL, start = COALESCE((SELECT start FROM camps WHERE org = ?1 AND id = bills.camp), start), status = CASE WHEN ?5 = 1 AND EXISTS (SELECT 1 FROM camps WHERE org = ?1 AND id = bills.camp AND status != 'cancelled') AND NOT EXISTS (SELECT 1 FROM bills o WHERE o.org = ?1 AND o.camp = bills.camp AND o.kind != 'free' AND o.status IN ('paid', 'asked', 'refunded')) THEN 'paid' ELSE 'extra' END, todo = 0 WHERE org = ?1 AND id = ?2 AND status IN ('wait', 'slow', 'dead')", b.id, String(s.payment_intent || ''), t, right ? 1 : 0),
+    q.st("UPDATE bills SET todo = 1 WHERE org = ?1 AND id = ?2 AND status = 'extra' AND back = 0 AND todo = 0", b.id),
+    q.st("UPDATE camps SET due = NULL, status = CASE WHEN status = 'draft' AND fin >= ?4 AND EXISTS (SELECT 1 FROM cgroups WHERE org = ?1 AND camp = camps.id) THEN 'open' ELSE status END WHERE org = ?1 AND id = ?2 AND EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND id = ?3 AND status = 'paid')", b.camp, b.id, addDays(dayOf(t), -1))]);
+  await refund(env, q, b.id);
+}
+/* sends the money back, if it still has to go. A try that fails is made again by the timer */
+async function refund(env, q, id) {
+  const b = await q.first('UPDATE bills SET tries = tries + 1 WHERE org = ?1 AND id = ?2 AND todo = 1 RETURNING *', id); if (!b) return;
+  /* each try has its own key: Stripe repeats its first answer to a key, and never refunds more than was paid */
+  try { const r = await stripe(env, 'POST', 'refunds', { payment_intent: b.pi, 'metadata[bill]': b.id }, 'ct-refund-' + b.id + '-' + b.tries); if (r.status === 'failed' || r.status === 'canceled') throw new Error('refund ' + r.status); }
+  catch (e) { if (e.code !== 'charge_already_refunded') { console.error('refund not sent', String(e && e.message || e).slice(0, 120)); if (b.tries === REFUND_TRIES) await tellOwner(env, q, 'stuck', b); return; } }
+  await q.run('UPDATE bills SET todo = 0, back = amt, backat = ?3 WHERE org = ?1 AND id = ?2 AND todo = 1', id, nowMs(env));
+}
+
+/* Stripe's messages. Only a signature made with our secret, over exactly these bytes, less than 5 minutes ago, counts */
+async function stripeSigned(env, head, raw) {
+  const p = String(head || '').split(',').map(v => v.trim().split('=')), ts = (p.find(v => v[0] === 't') || [])[1], sig = p.filter(v => v[0] === 'v1' && /^[a-f0-9]{64}$/.test(v[1] || '')).slice(0, 5); if (!/^\d{1,12}$/.test(ts || '') || Math.abs(nowMs(env) / 1000 - Number(ts)) > 300) return false;
+  const pre = enc(ts + '.'), all = new Uint8Array(pre.length + raw.length), key = await crypto.subtle.importKey('raw', enc(env.STRIPE_HOOK), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']); all.set(pre); all.set(raw, pre.length);
+  for (const s of sig) if (await crypto.subtle.verify('HMAC', key, Uint8Array.from(s[1].match(/../g), h => parseInt(h, 16)), all)) return true; return false;
+}
+async function stripeSays(request, env) {
+  if (request.method !== 'POST' || !payOn(env)) return gone(); const raw = await readMax(request, 262144); if (!raw) return bad('too_big', 413);
+  if (!(await stripeSigned(env, request.headers.get('Stripe-Signature'), raw))) return bad('bad_signature', 400);
+  let m; try { m = JSON.parse(new TextDecoder().decode(raw)); } catch (e) { return bad('bad_request'); } const o = isObj(m.data) && isObj(m.data.object) ? m.data.object : {}, id = line(m.id, 100), type = line(m.type, 80), t = nowMs(env), done = () => json({ ok: true });
+  if (await env.DB.prepare('SELECT 1 FROM stripelog WHERE id = ?1').bind(id).first()) return done();
+  const find = (col, v) => (typeof v === 'string' && v ? sys(env, 'find payment by its number', 'SELECT * FROM bills WHERE ' + col + ' = ?1', v).first() : null);
+  /* trouble in here is answered with an error, and then Stripe sends the message again later */
+  if (type.startsWith('checkout.session.')) { const b = await find('sess', o.id); if (b) await settle(env, b, type.endsWith('_failed')); }
+  else {
+    const b = ['charge.refunded', 'refund.failed', 'charge.dispute.created'].includes(type) ? await find('pi', o.payment_intent) : null, q = b && scoped(env, b.org);
+    if (b && type === 'charge.refunded' && cents(o.amount_refunded)) await q.run("UPDATE bills SET back = MAX(back, ?3), backat = ?4, todo = CASE WHEN ?3 >= amt THEN 0 ELSE todo END, status = CASE WHEN ?3 >= amt AND status IN ('paid', 'asked', 'credit') THEN 'refunded' ELSE status END WHERE org = ?1 AND id = ?2", b.id, o.amount_refunded, t);
+    if (b && type === 'refund.failed') { await q.run('UPDATE bills SET todo = 2 WHERE org = ?1 AND id = ?2', b.id); await tellOwner(env, q, 'failed', b); }
+    if (b && type === 'charge.dispute.created') await tellOwner(env, q, 'dispute', b);
+  }
+  await env.DB.prepare('INSERT OR IGNORE INTO stripelog (id, type, at) VALUES (?1, ?2, ?3)').bind(id, type, t).run(); return done();
+}
+
+/* ---------- cancelling a camp, and getting the money back ---------- */
+const west = t => dayOf(t - 8 * 3600000);   // the date in British Columbia, so nobody in Canada loses a day to the clock
+const cancelWords = (camp, club) => ({ subject: camp.name + ' is cancelled', body: [club + ' has cancelled ' + camp.name + ', ' + whenOut(camp.start, camp.end) + '.', 'You don\'t need to do anything. If you paid for it, or have a question, reply to this email to reach ' + club + '.'], foot: 'You get this because this address was used to sign up for ' + camp.name + '.' });
+/* does the money for this camp go back by itself? Null: there is none. The day it was paid for and the day it says now both count, so moving a camp doesn't help */
+async function refundOf(x) {
+  const p = await payOf(x, x.camp); if (!p || !p.bill || p.bill.status !== 'paid') return null; const c = x.camp.row, first = [p.bill.start || c.start, c.start].sort()[0], today = west(x.t), year = Number(today.slice(0, 4));
+  const why = first < addDays(today, REFUND_DAYS) ? 'late' : (await x.q.first('SELECT 1 FROM bills WHERE org = ?1 AND auto = ?2', year)) ? 'second' : null; return { amt: p.bill.amt, auto: !why, why, year };
+}
+const cantCancel = x => (x.camp.row.status === 'draft' ? bad('not_open', 409) : x.camp.row.fin < west(x.t) ? bad('finished', 409) : null);
+async function cancelView(x) {
+  if (x.camp.row.status === 'cancelled') return bad('cancelled', 409); const no = cantCancel(x); if (no) return no;
+  const k = await x.q.all("SELECT lower(s.d ->> '$.parent.email') AS e, MAX(substr(s.th, 1, 1) = 'r') AS r, COUNT(*) AS n FROM kids k JOIN signups s ON s.id = k.signup WHERE k.org = ?1 AND s.org = ?1 AND k.camp = ?2 AND k.status IN ('in', 'offer', 'wait') GROUP BY 1, substr(s.th, 1, 1) = 'r'", x.camp.row.id), told = k.filter(r => !r.r), r = await refundOf(x);
+  return json(Object.assign({ n: told.length, kids: k.reduce((a, y) => a + y.n, 0), restored: k.length - told.length, on: mailOn(x.env), from: x.club.name, reply: x.club.reply || (await ownerMail(x)), refund: r && { amt: r.amt, auto: r.auto, why: r.why } }, cancelWords(x.camp.out, x.club.name)));
+}
+async function cancelCamp(x) {
+  const n = s => line(s, 80).toLowerCase(), c = x.camp.row; if (c.status === 'cancelled') return again(x); const no = cantCancel(x); if (no) return no; if (n(x.b.name) !== n(c.name)) return bad('name_mismatch');
+  const r = await refundOf(x), off = mailOn(x.env) ? null : 'off';
+  /* all in one step. A family whose form was saved before it gets the email; one whose form comes after it is refused */
+  await x.q.batch([x.q.st("UPDATE camps SET status = 'cancelled', cancelled = ?3 WHERE org = ?1 AND id = ?2 AND status IN ('open', 'closed')", c.id, x.t),
+    x.q.st("INSERT INTO mailq (org, id, camp, signup, kind, addr, status, why, due, at) SELECT ?1, 'x' || substr(MIN(s.id), 2), ?2, MIN(s.id), 'cancel', lower(s.d ->> '$.parent.email'), ?4, ?5, ?3, ?3 FROM signups s WHERE s.org = ?1 AND s.camp = ?2 AND substr(s.th, 1, 1) != 'r' AND EXISTS (SELECT 1 FROM kids k WHERE k.org = ?1 AND k.signup = s.id AND k.status IN ('in', 'offer', 'wait')) AND EXISTS (SELECT 1 FROM camps WHERE org = ?1 AND id = ?2 AND cancelled = ?3) GROUP BY lower(s.d ->> '$.parent.email') ON CONFLICT(id) DO NOTHING", c.id, x.t, off ? 'no' : 'wait', off),
+    ...(r && r.auto ? [x.q.st("UPDATE bills SET status = 'refunded', todo = 1, auto = ?4 WHERE org = ?1 AND camp = ?2 AND kind = 'pay' AND status = 'paid' AND EXISTS (SELECT 1 FROM camps WHERE org = ?1 AND id = ?2 AND cancelled = ?3) AND NOT EXISTS (SELECT 1 FROM bills WHERE org = ?1 AND auto = ?4)", c.id, x.t, r.year)] : [])]);
+  for (const b of await x.q.all('SELECT id FROM bills WHERE org = ?1 AND camp = ?2 AND todo = 1', c.id)) await refund(x.env, x.q, b.id);
+  x.ctx.waitUntil(sendMails(x.env, MAIL_LOT)); return again(x);
+}
+async function listBills(x) {
+  if (!payOn(x.env)) return gone(); const b = await x.q.all("SELECT * FROM bills WHERE org = ?1 AND kind != 'free' AND status NOT IN ('wait', 'dead') ORDER BY COALESCE(paid, at) DESC, id"), dead = new Set((await x.q.all("SELECT id FROM camps WHERE org = ?1 AND status != 'cancelled'")).map(c => c.id));
+  return json({ bills: b.map(r => Object.assign(billOut(r), { can: r.kind === 'pay' && r.status === 'paid' && !r.asked && !dead.has(r.camp) })), price: await priceOf(x.q), free: (await nextCover(x)) === 'free', seller: x.env.SELLER || 'CampTally' });
+}
+/* outside the rule, a person decides: the coach asks once, the owner answers */
+async function askBack(x) {
+  if (!payOn(x.env)) return gone(); const note = para(x.b.note, 500);
+  const b = await x.q.first("UPDATE bills SET status = 'asked', asked = ?3, note = ?4 WHERE org = ?1 AND id = ?2 AND kind = 'pay' AND status = 'paid' AND asked IS NULL AND NOT EXISTS (SELECT 1 FROM camps WHERE org = ?1 AND id = bills.camp AND status != 'cancelled') RETURNING *", x.bill.id, x.t, note); if (!b) return bad('changed', 409);
+  await tellOwner(x.env, x.q, 'ask', b); return json({ ok: true, bill: billOut(b) });
+}
+/* the owner's emails about payments: [subject, line, line] */
+const OWNER_NEWS = {
+  ask: (d, o) => [o.name + ' asks for a refund', o.name + ' paid ' + moneyOut(d.amt) + ' for ' + d.name + (d.start ? ', which was to start on ' + dOut(d.start) : '') + '.', d.note ? 'They wrote: ' + d.note : 'They didn\'t say why.', 'Answer in Settings, Refund requests. Reply to this email to write to them.'],
+  stuck: (d, o) => ['A refund won\'t go through', 'CampTally has been trying for an hour to give ' + o.name + ' ' + moneyOut(d.amt) + ' back for ' + d.name + '. It keeps trying. Please look in Stripe: often there isn\'t enough money in the balance.'],
+  failed: (d, o) => ['A refund came back', 'The bank sent back the refund of ' + moneyOut(d.amt) + ' to ' + o.name + ' for ' + d.name + '. Please look in Stripe and pay them another way.'],
+  dispute: (d, o) => ['A payment is in dispute', o.name + '\'s bank questions the payment of ' + moneyOut(d.amt) + ' for ' + d.name + '. Please answer it in Stripe before its deadline. Nothing in their club was locked.']
+};
+const ANSWERS = { refund: d => 'Your ' + moneyOut(d.amt) + ' for ' + d.name + ' is on its way back to your card as a refund. It can take 5 to 10 business days to show.', move: d => 'Your ' + moneyOut(d.amt) + ' for ' + d.name + ' now covers your next camp. Set it up and tap Open sign-up: there is nothing more to pay. No refund goes to your card.', no: d => 'We looked at your request for ' + d.name + ' and can\'t give a refund this time. Money goes back when a camp is cancelled at least ' + REFUND_DAYS + ' days before its first day, once a year for each club.' };
+async function tellOwner(env, q, what, b) {
+  if (!siteOwner(env)) return; const id = await mailId(q.org, 'own:' + what + ':' + b.id + ':' + (what === 'ask' ? b.asked : ''));
+  await mailSt(env, q, id, { kind: 'own', addr: siteOwner(env), d: { what, amt: b.amt, name: b.name, start: b.start, note: b.note || '' }, t: nowMs(env) }).run(); await sendOne(env, q, id);
+}
+/* the site owner's side: who asks for money back, and refunds that need a hand. For anyone else there is no such address */
+async function siteBills(request, env, p) {
+  const u = await who(request, env); if (!u) return bad('signed_out', 401); if (!isBoss(env, u) || !payOn(env)) return gone();
+  if (request.method === 'POST' && p === '/api/site/bills/answer') {
+    const { b, err } = await body(request, 2000); if (err) return err; if (!Object.hasOwn(ANSWERS, String(b.do))) return bad('bad_request'); const a = b.do, t = nowMs(env), f = await sys(env, 'refund requests', "SELECT id, org FROM bills WHERE id = ?1 AND status = 'asked'", String(b.id)).first();
+    if (f) {
+      const q = scoped(env, f.org), r = await q.first('UPDATE bills SET status = ?3, ans = ?4, todo = ?5, camp = CASE WHEN ?4 = \'move\' THEN NULL ELSE camp END WHERE org = ?1 AND id = ?2 AND status = \'asked\' RETURNING *', f.id, a === 'refund' ? 'refunded' : a === 'move' ? 'credit' : 'paid', a, a === 'refund' ? 1 : 0);
+      if (r) { if (a === 'refund') await refund(env, q, r.id); const to = await env.DB.prepare('SELECT u.email FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(f.org).first(), id = await mailId(f.org, 'answer:' + r.id + ':' + r.asked); await mailSt(env, q, id, { kind: 'answer', addr: to.email, d: { a, amt: r.amt, name: r.name }, t }).run(); await sendOne(env, q, id); }
+    }
+  } else if (request.method !== 'GET' || p !== '/api/site/bills') return gone();
+  const l = (await sys(env, 'refund requests', "SELECT b.id, b.name AS camp, b.start, b.amt, b.paid, b.asked, b.note, b.status, o.name AS club, u.email FROM bills b JOIN orgs o ON o.id = b.org JOIN users u ON u.id = o.by WHERE b.status = 'asked' OR b.todo = 2 OR (b.todo = 1 AND b.tries >= ?1) ORDER BY COALESCE(b.asked, b.at) LIMIT 200", REFUND_TRIES).all()).results || [];
+  return json({ ok: true, bills: l.filter(r => r.status === 'asked').map(({ status, ...r }) => r), stuck: l.filter(r => r.status !== 'asked').map(({ status, ...r }) => r) });
+}
+/* one camp for nothing: a gift that waits for the club's next camp */
+async function giveCamp(env, u, org) {
+  if (!payOn(env) || !/^o[a-f0-9]{16}$/.test(org) || !(await env.DB.prepare('SELECT 1 FROM orgs WHERE id = ?1').bind(org).first())) return false;
+  await scoped(env, org).run("INSERT INTO bills (id, org, uid, kind, amt, status, at) SELECT ?2, ?1, ?3, 'gift', 0, 'credit', ?4 WHERE (SELECT COUNT(*) FROM bills WHERE org = ?1 AND kind = 'gift' AND status = 'credit') < " + MAX_GIFTS, newId('b'), u.id, nowMs(env)); return true;
 }
 
 /* ---------- helpers ---------- */
@@ -842,6 +1066,7 @@ async function dropHelper(x) { if (x.member.role === 'owner') return bad('not_al
 
 /* ---------- camp day ---------- */
 const runs = (g, c, day) => day >= (g.start || c.start) && day <= (g.end || c.end);
+async function roster(x) { return json(await rosterOf(x)); }
 /* who is in camp and who to call. Of the health notes, only that there are some */
 async function rosterOf(x, day) {
   const c = x.camp.out, g = c.groups.filter(y => !day || runs(y, c, day)), on = new Set(g.map(y => y.id));
@@ -884,6 +1109,7 @@ async function dayMarks(x) {
 
 /* ---------- everything the Excel file needs. Nothing about health, not even that there is a note ---------- */
 async function exportCamp(x) {
+  const no = await late(x, x.camp.row.id); if (no) return no;
   const id = x.camp.row.id, c = x.camp.out, k = await x.q.all('SELECT id, signup, grp, first, last, dob, status, price, off, answers, seq FROM kids WHERE org = ?1 AND camp = ?2 ORDER BY last COLLATE NOCASE, first COLLATE NOCASE, id', id), s = await x.q.all('SELECT id, d, signed, created FROM signups WHERE org = ?1 AND camp = ?2 ORDER BY created', id), p = await x.q.all('SELECT * FROM pays WHERE org = ?1 AND camp = ?2 ORDER BY day, at', id), f = await families(x.q, k, id);
   return json({ camp: { name: c.name, start: c.start, end: c.end, qs: c.qs.map(q => ({ id: q.id, label: q.label })), groups: c.groups.map(g => ({ id: g.id, name: g.name })) },
     kids: k.map(r => ({ id: r.id, signup: r.signup, group: r.grp, first: r.first, last: r.last, dob: r.dob, status: r.status, price: r.price - r.off, answers: JSON.parse(r.answers), at: Math.floor(r.seq / 10) })),
@@ -977,8 +1203,11 @@ function strokes(v) {
   return n >= 5 ? v : null;
 }
 async function campBySlug(env, slug) {
-  const r = await sys(env, 'find camp by link', "SELECT id, org FROM camps WHERE slug = ?1 AND status IN ('open', 'closed')", slug).first(); if (!r) return null;
-  const q = scoped(env, r.org), camp = await getCamp(q, r.id), o = await env.DB.prepare('SELECT id, name, color, logov, payto FROM orgs WHERE id = ?1').bind(r.org).first(); return camp && o ? { q, camp, o } : null;
+  const r = await sys(env, 'find camp by link', "SELECT id, org FROM camps WHERE slug = ?1 AND status IN ('open', 'closed', 'cancelled')", slug).first(); if (!r) return null;
+  const q = scoped(env, r.org), camp = await getCamp(q, r.id), o = await env.DB.prepare('SELECT id, name, color, logov, payto FROM orgs WHERE id = ?1').bind(r.org).first(); 
+  /* a camp whose payment is late takes nobody new. Parents see that sign-up is closed, not why */
+  if (camp && camp.row.due && camp.out.status === 'open' && payOn(env) && (await owing(q)).some(y => y.id === r.id && y.due <= nowMs(env))) camp.out.status = 'closed';
+  return camp && o ? { q, camp, o } : null;
 }
 const isOver = (env, c) => addDays(c.fin, 1) < new Date(nowMs(env)).toISOString().slice(0, 10);   // a day of slack for time zones
 async function publicApi(request, env, path, ctx) {
@@ -1034,7 +1263,7 @@ async function signUp(request, env, { q, camp, o }, ctx) {
   if (botOn(env)) { const h = await human(request, env, b.pass); if (!h) return h === null ? bad('try_again', 503) : bad('bot', 403); }   // last, so a form with a mistake doesn't use up its pass
   const used = [['su:' + from, FORM_BURST, FORM_WINDOW], ['sd:' + from, FORM_DAY]]; if (!(await spend(env, used, rows.length))) return bad('slow_down', 429);   // kids, not forms: a form can hold 8
   const id = newId('s'), take = {}, wait = {}; rows.forEach(r => { const m = r.wait ? wait : take; m[r.g.id] = (m[r.g.id] || 0) + 1; });
-  const st = [q.st('INSERT INTO signups (id, org, camp, th, d, waiver, signed, created) SELECT ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE (SELECT COUNT(*) FROM signups WHERE org = ?1 AND camp = ?3) < ?9 AND (?6 IS NULL OR EXISTS (SELECT 1 FROM waivers WHERE org = ?1 AND id = ?6))', id, camp.row.id, th, JSON.stringify(d), signed ? c.waiver.id : null, signed ? JSON.stringify(signed) : null, t, MAX_FAMILIES)];   // not saved: then the kids can't be either, and all of it is undone
+  const st = [q.st('INSERT INTO signups (id, org, camp, th, d, waiver, signed, created) SELECT ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE (SELECT COUNT(*) FROM signups WHERE org = ?1 AND camp = ?3) < ?9 AND (?6 IS NULL OR EXISTS (SELECT 1 FROM waivers WHERE org = ?1 AND id = ?6)) AND EXISTS (SELECT 1 FROM camps WHERE org = ?1 AND id = ?3 AND status = \'open\')', id, camp.row.id, th, JSON.stringify(d), signed ? c.waiver.id : null, signed ? JSON.stringify(signed) : null, t, MAX_FAMILIES)];   // not saved: then the kids can't be either, and all of it is undone
   for (const [i, r] of rows.entries()) st.push(q.st('INSERT INTO kids (id, org, camp, signup, grp, first, last, dob, status, price, off, answers, hn, seq) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)', r.id, camp.row.id, id, r.g.id, r.first, r.last, r.dob, r.wait ? 'wait' : 'in', r.price, r.off, JSON.stringify(r.answers), r.a || r.h ? await seal(env, q.org, r.id, { a: r.a, h: r.h }) : null, t * 10 + i));
   /* going past the limit breaks the group's CHECK, and then the database undoes the whole sign-up. With a waitlist the group counts as full */
   for (const g in take) st.push(q.st('UPDATE cgroups SET taken = CASE WHEN waiting > 0 THEN cap + 1 ELSE taken + ?3 END WHERE org = ?1 AND id = ?2', g, take[g]));
@@ -1043,10 +1272,11 @@ async function signUp(request, env, { q, camp, o }, ctx) {
   /* the confirmation joins the queue with the sign-up itself, so neither can exist without the other */
   const mails = [['ma:' + boxOf(d.parent.email), SAME_ADDRESS], ['mc:' + camp.row.id, CAMP_MAILS], ['mo:' + q.org, CLUB_MAILS], ['mi:' + q.org + ':' + ip(request), NET_MAILS], ['ms', ALL_MAILS]], mailed = mailOn(env) && (await spend(env, mails));
   st.push(mailSt(env, q, await mailId(q.org, 'confirm:' + id), { camp: camp.row.id, signup: id, kind: 'confirm', addr: d.parent.email, t, limit: !mailed }));
+  if (payOn(env)) st.push(...await overSt(env, q, camp.row.id, Object.values(take).reduce((a, v) => a + v, 0), t));
   try { await q.batch(st); } catch (e) {
     await giveBack(env, used.map(u => u[0]), rows.length); if (mailed) await giveBack(env, mails.map(m => m[0]));   // nothing was saved, so nothing counts
     if (await had()) return json({ ok: true, already: true, token });   // two taps at the same moment: the other one got in first
-    const now = await getCamp(q, camp.row.id); if (!now) return gone();
+    const now = await getCamp(q, camp.row.id); if (!now) return gone(); if (now.out.status !== 'open') return bad('closed', 409);
     const left = Object.fromEntries(now.out.groups.map(g => [g.id, g.left])), full = Object.keys(take).filter(g => { const y = now.out.groups.find(z => z.id === g); return !y || y.left < take[g]; });
     if (full.length) return bad('full', 409, { groups: full, left });
     const w = now.out.waiver; if ((w ? w.id : null) !== (c.waiver ? c.waiver.id : null)) return bad('waiver_changed', 409, { waiver: w ? { id: w.id, text: w.text } : null });
@@ -1063,7 +1293,8 @@ const byLink = async (env, token) => sys(env, 'find sign up by link', 'SELECT id
 async function answerOffer(request, env, token) {
   if (!(await allow(env, 'ps:' + ip(request), 300, 600000))) return bad('slow_down', 429); const { b, err } = await body(request, 2000); if (err) return err;
   const r = await byLink(env, token); if (!r) return gone(); if (typeof b.yes !== 'boolean') return bad('bad_request');
-  const q = scoped(env, r.org), get = () => q.first('SELECT * FROM kids WHERE org = ?1 AND signup = ?2 AND id = ?3', r.id, String(b.kid)), k = await get(); if (!k) return gone();
+  const q = scoped(env, r.org); if (await q.first("SELECT 1 FROM camps WHERE org = ?1 AND id = ?2 AND status = 'cancelled'", r.camp)) return bad('offer_over', 409);
+  const get = () => q.first('SELECT * FROM kids WHERE org = ?1 AND signup = ?2 AND id = ?3', r.id, String(b.kid)), k = await get(); if (!k) return gone();
   if (k.status === 'offer' && (await move(q, k, b.yes ? 'yes' : 'no', 'offer', { live: nowMs(env) })) === 'ok') return json({ ok: true });
   const now = await get(); return now && (b.yes ? now.status === 'in' : now.status === 'out') ? json({ ok: true }) : bad('offer_over', 409);   // a second tap gets the same answer
 }
@@ -1133,8 +1364,15 @@ async function cleanUp(env) {
   const today = dayOf(t), few = w => 'SELECT id, org, wipe FROM (SELECT id, org, wipe, ROW_NUMBER() OVER (PARTITION BY org ORDER BY wipe, id) AS nth FROM camps WHERE wiped IS NULL AND wipe <= ?1 AND ' + w + ' AND EXISTS (SELECT 1 FROM signups WHERE camp = camps.id)) WHERE nth <= 10 ORDER BY wipe LIMIT 40';   // a few from each club, so none can hold up the others
   const go = await sys(env, 'camps to clean up', few('warned <= ?2'), today, t - (WARN_DAYS - 1) * DAY).all(), warn = await sys(env, 'camps to warn about', few('warned IS NULL'), addDays(today, WARN_DAYS)).all();
   for (const r of go.results || []) await alone(r, async () => { const q = scoped(env, r.org); await q.batch([q.st('DELETE FROM healthlog WHERE org = ?1 AND kid IN (SELECT id FROM kids WHERE org = ?1 AND camp = ?2)', r.id), q.st('DELETE FROM mailq WHERE org = ?1 AND camp = ?2', r.id), q.st('DELETE FROM msgs WHERE org = ?1 AND camp = ?2', r.id), q.st('DELETE FROM signups WHERE org = ?1 AND camp = ?2', r.id),   // kids, payments, links and check-ins go with it
-    q.st('UPDATE cgroups SET taken = 0, waiting = 0 WHERE org = ?1 AND camp = ?2', r.id), q.st("UPDATE camps SET wiped = ?3, status = 'closed' WHERE org = ?1 AND id = ?2", r.id, today)]); });
+    q.st('UPDATE cgroups SET taken = 0, waiting = 0 WHERE org = ?1 AND camp = ?2', r.id), q.st("UPDATE camps SET wiped = ?3, status = CASE WHEN status = 'cancelled' THEN status ELSE 'closed' END WHERE org = ?1 AND id = ?2", r.id, today)]); });
   for (const r of warn.results || []) await alone(r, async () => { const q = scoped(env, r.org), u = await env.DB.prepare('SELECT u.email FROM orgs o JOIN users u ON u.id = o.by WHERE o.id = ?1').bind(r.org).first(); await q.batch([mailSt(env, q, await mailId(r.org, 'warn:' + r.id + ':' + r.wipe), { camp: r.id, kind: 'warn', addr: u.email, t }), q.st('UPDATE camps SET warned = ?3 WHERE org = ?1 AND id = ?2 AND warned IS NULL', r.id, t)]); });
+}
+
+/* also every 5 minutes: refunds that didn't get through, and payment pages that ran out without a word from Stripe */
+async function payChores(env) {
+  if (!payOn(env)) return; const t = nowMs(env); await env.DB.prepare('DELETE FROM stripelog WHERE at < ?1').bind(t - 60 * DAY).run();
+  const back = await sys(env, 'refunds to send', 'SELECT id, org FROM bills WHERE todo = 1 ORDER BY tries, at LIMIT 20').all(); for (const b of back.results || []) await alone(b, () => refund(env, scoped(env, b.org), b.id));
+  const old = await sys(env, 'payments to check', "SELECT * FROM bills WHERE status = 'wait' AND at < ?1 ORDER BY at LIMIT 20", t - (PAY_MINUTES + 5) * 60000).all(); for (const b of old.results || []) await alone(b, () => settle(env, b));
 }
 
 async function route(request, env, ctx) {
@@ -1143,7 +1381,9 @@ async function route(request, env, ctx) {
   if (p.startsWith('/api/auth/')) return auth(request, env, p.slice(10));
   if (p === '/api/me/passkey' || p.startsWith('/api/me/passkey/')) return passkeys(request, env, p.slice(16));
   if (['/api/me', '/api/me/profile', '/api/me/invites', '/api/me/leave', '/api/orgs'].includes(p)) return account(request, env, p);
-  if (p === '/api/site/coaches' || p === '/api/site/coaches/remove') return coaches(request, env, p);
+  if (['/api/site/coaches', '/api/site/coaches/remove', '/api/site/coaches/give'].includes(p)) return coaches(request, env, p);
+  if (p === '/api/site/bills' || p === '/api/site/bills/answer') return siteBills(request, env, p);
+  if (p === '/api/stripe') return stripeSays(request, env);
   if (p.startsWith('/api/o/')) return organizer(request, env, p.slice(7), url, ctx);
   if (p.startsWith('/api/c/') || p.startsWith('/api/p/')) return publicApi(request, env, p.slice(5), ctx);
   if (p === '/admin' && !env.ADMIN_PASSWORD) return new Response('Not found', { status: 404 });
@@ -1151,7 +1391,7 @@ async function route(request, env, ctx) {
   let m = /^\/logo\/(o[a-f0-9]{16})$/.exec(p);
   if (m) { const r = await env.DB.prepare('SELECT logo FROM orgs WHERE id = ?1').bind(m[1]).first(); if (!r || !r.logo) return new Response('Not found', { status: 404 }); const [t, d] = r.logo.split(','); return res(b64bytes(d), 'image/' + t, { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'" }); }
   const app = await loadApp(env.DB);
-  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), trial: !!siteOwner(env), botCheck: botOn(env), updater: g ? JSON.parse(g.v) : null }); }
+  if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, email: mailOn(env), healthNotes: !!(await healthKey(env)), trial: trialOn(env), botCheck: botOn(env), payments: payOn(env), updater: g ? JSON.parse(g.v) : null }); }
   if (p.startsWith('/api/')) return gone();
   if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px"><h2>CampTally</h2><p>Almost ready. The first version is being installed. Try again in a minute.</p>', 'text/html; charset=utf-8', { 'X-Frame-Options': 'DENY' });
   if (p === '/' || p === '/index.html') {
@@ -1177,5 +1417,5 @@ export default {
     try { return await route(request, env, ctx); }
     catch (e) { console.error('error', new URL(request.url).pathname.replace(/[a-f0-9]{16,}/g, 'id'), String(e && e.message || e).slice(0, 200)); return bad('server', 500); }   // never the form, the link or a name
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(ready(env).then(() => cleanUp(env).catch(e => console.error('clean up', String(e && e.message || e).slice(0, 120)))).then(() => sendMails(env, MAIL_LOT_CRON))); }
+  async scheduled(event, env, ctx) { ctx.waitUntil(ready(env).then(() => cleanUp(env).catch(e => console.error('clean up', String(e && e.message || e).slice(0, 120)))).then(() => payChores(env).catch(e => console.error('payments', String(e && e.message || e).slice(0, 120)))).then(() => sendMails(env, MAIL_LOT_CRON))); }
 };
