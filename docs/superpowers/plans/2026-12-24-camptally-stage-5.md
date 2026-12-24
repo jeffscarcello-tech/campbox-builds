@@ -1,6 +1,6 @@
 # CampTally stage 5: coaches pay, cancel and get refunds
 
-**Status:** waiting for the owner's yes. Nothing in it is built.
+**Status:** approved 2026-12-24 for the test site. Built and tested against a made-up Stripe, and installed on the test site (0.5.0, t9) with payments off. Still to do: the Stripe sandbox and the settings, then one test payment and refund by the owner.
 
 **Goal:** a coach pays $39 or $29 for a camp by card, can cancel a camp and get the money back by the agreed rules, and About and Terms pages exist. Stripe test mode on the test site only.
 **Architecture:** Each payment is a row in a new table, `bills`. Paying happens on Stripe's own page. A camp counts as paid only after the server has asked Stripe about that payment itself, prompted by Stripe's signed message or by the coach coming back. A site without Stripe keys charges nobody, so the live site stays free until its keys are added.

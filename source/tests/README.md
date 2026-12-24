@@ -6,6 +6,8 @@
 |---|---|
 | `server.test.mjs` | The real Worker code on a stand-in database: sign-in, camps, sign-up, 20 at once for 3 spots, spam, waivers, health notes, clean-up, the updater, and one organizer trying every route of another |
 | `security.test.mjs` | One part for each group of findings from the security check: codes, invitations, what a helper sees, limits, uploads, private links, clean-up. Also the trial list, the bot check and Face ID (iPhone and Windows kinds of key), and ways around them |
+| `pay.test.mjs` | Paying on the server, with a made-up Stripe: prices, the free camp, paying twice, lost and forged messages, the 16th athlete, cancelling, refunds, gifts, one club trying another's payments, moving dates, the script-free pages |
+| `browser/money.mjs` | The same by tapping: paying from a browser and from the Home Screen, a slow bank, Stripe down, the 7 days, cancelling, receipts, asking for and answering refunds, giving a camp, and a site where nobody pays |
 | `browser/safe.mjs` | The same by tapping: yes or no to helping, the trial list, the bot check (with a made-up Cloudflare script), the privacy page, Face ID, less for helpers, replacing a link, deleting made-up sign-ups, a phone passed between parents, what is left on a phone, signing out with no signal |
 | `browser/flow.mjs` | Real taps: make a camp, sign up a family, double tap, lost signal, long waiver, offline, updating from an older build, every leftover button, and the iPhone Home Screen app when iOS starts it short |
 | `browser/list.mjs` | Real taps for the list: Mark paid, Undo, part payments, two phones at once, offers and the parent's answer, 48 hours, and the Excel file opened by a separate reader (needs Python with `openpyxl`) |

@@ -5,11 +5,11 @@ Last updated: 2026-12-24
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t8 | ct-20261224d (0.4.3) | `/api/health` |
+| `camptallytest.shotpulse.app` | t9 | ct-20261224e (0.5.0), payments off | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
 | `camptally.shotpulse.app` (**live**) | t8 | ct-20261224d (0.4.3) | `/api/health` |
 
-Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site changes only after a yes in the chat.
+Next: a new date letter, 0.5.1. Worker code t10, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -36,21 +36,27 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site change
 - Tested for 0.4.0: all 45 suites (462 server checks, 95 security checks, every screen at 7 sizes in light and dark). On the real site 57 of 58 checks passed; the last one expected an old reason for an unsent email and was corrected, not run again.
 
 - **The live site, 2026-12-24.** Made after the owner's yes, with the same Worker code (same SHA-256) and the same build as the test site. `look.mjs` passed 8 of 8 on it: health, the first page on a phone and a computer, no install page. Nobody has signed in there yet and no email has been sent from it.
-- **0.4.1 and t6, the trial list, on both sites.** Asked for by the owner. Only they and the coaches on their list (Settings, Coaches) can start a club. Tested: all 46 suites, 58 of 58 on the real test site, a stranger refused there, and `look.mjs` on the live site. Taking `OWNER_EMAIL` away opens a site to everyone (stage 5).
+- **0.4.1 and t6, the trial list, on both sites.** Asked for by the owner. Only they and the coaches on their list (Settings, Coaches) can start a club. Tested: all 46 suites, 58 of 58 on the real test site, a stranger refused there, and `look.mjs` on the live site. Since t9, `OPEN_TO_ALL` = 1 opens a site to everyone.
 - **0.4.2 and t7, a privacy page and a bot check.** The owner asked for both straight on the live site, because nobody uses it yet. Tested: all 48 suites, and `look.mjs` 11 of 11 on the live site. The real check loads on the live form at the right size, and held back a test browser as it should. Not tested: a real person passing it, because Cloudflare refuses test browsers on purpose. In a test browser with a pretend `deviceScaleFactor` the box looks shrunken; with the real density it doesn't.
 - **0.4.3 and t8, Face ID sign-in, on both sites.** Asked for by the owner, who said yes to live on 2026-12-24, with the new line on the privacy page. Tested: all 49 suites, 6 of 6 for Face ID and 58 of 58 on the real test site; the made-up rows were removed. A pretend Face ID was used: the real one can only be tried on the owner's iPhone. On live: `look.mjs` 11 of 11, the button shows on an iPhone-sized page, and nothing was written to the live database.
+
+- **0.5.0 and t9, stage 5, on the test site only.** Paying for a camp, cancelling one, refunds, receipts, giving a camp, About and Terms. Tested: all 74 suites, with a made-up Stripe; 58 of 58 on the real test site with payments off, and the made-up rows were removed. **Not tested: the real Stripe**, because its sandbox isn't connected yet.
 
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
+- **Stage 5:** make a separate Stripe account for CampTally with a sandbox, connect that sandbox to the chat, put the limited key on Cloudflare as `STRIPE_KEY` (Worker `camptallytest`), and say which seller name to show. Then Claude makes the product, two prices and the event destination there and sets `STRIPE_HOOK`, `STRIPE_PRICES`, `PAY_FROM` and `SELLER`. Never ShotPulse's Stripe account.
+- **Stage 5, after that:** one test payment with card 4242 4242 4242 4242, cancel that camp, and see the refund.
+- Read `/about` and `/terms` on the test site and say if the words are fine. The parts about money show once payments are on. Then pick a tagline.
+- Live gets stage 5 only after its own yes. Real payments also need the professional's answers and a new security check.
 - Print one poster.
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
 - The owner approved the privacy page's words on 2026-12-24, for the trial. A professional should check it before the first paying customer. If the words change, ask again.
 - Turn Face ID on once on the live site: the one from the test site does not work there.
-- Prices are decided (2026-12-24): one free camp up to 15 athletes, then $39 each for a club's first 3 paid camps and $29 each after that, no reset. Refunds up to 7 days before the camp, and a refund cancels the camp and tells every family. Rules are in BUILD-BRIEF.md, section 8. Next: ask the trial coaches if they would pay it. The stage 5 plan is written (`docs/superpowers/plans/2026-12-24-camptally-stage-5.md`) and waits for a yes, with the list of what to create in Stripe.
+- Prices are decided (2026-12-24): one free camp up to 15 athletes, then $39 each for a club's first 3 paid camps and $29 each after that, no reset. Refunds up to 7 days before the camp, and a refund cancels the camp and tells every family. Rules are in BUILD-BRIEF.md, section 8. Next: ask the trial coaches if they would pay it.
 - Sign up one made-up child on the live site: the first real pass through the bot check.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
@@ -62,5 +68,5 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site change
 - For a professional: consent rules for group messages, and how long children's waivers must be kept.
 
 ## Later stages
-4 security check and trial. 5 Stripe plans and About page. 6 parents' card payments, right after stage 5 (owner's choice, 2026-12-24). Both still need a yes to start.
+4 security check and trial. 5 Stripe plans and About page. 6 parents' card payments, right after stage 5 (owner's choice, 2026-12-24). Stage 5 is being finished on the test site; stage 6 still needs a yes to start.
 Before the first paying customer: the list for a professional (privacy law, waivers, taxes), then the security check.
