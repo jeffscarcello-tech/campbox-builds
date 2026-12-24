@@ -28,7 +28,7 @@ Camp registration that a coach can set up on a phone in under 10 minutes. The bu
 | Clean-up | Health notes 30 days after camp, everything else after 12 months, with a warning email first. A lawyer to say how long signed waivers must be kept |
 | First market | Canada outside Quebec, in English. The privacy page says data can't be locked to Canada |
 | Email | Cloudflare Email Service |
-| Prices | Decided by stage 5 (drafts under "Money") |
+| Prices | Decided 2026-12-24: $39 a camp for a club's first 3 paid camps, then $29 (see "Money") |
 
 ## 3. Approaches considered
 
@@ -131,12 +131,20 @@ Each stage is finished, tested and on the test site before the next one starts.
 
 ## 8. Money
 
-### Draft plans (owner decides by stage 5)
-| Plan | Price |
+### Prices (chosen by the owner, 2026-12-24)
+| Camp | Price |
 |---|---|
 | Try it | Free, one camp, up to 15 athletes |
-| One camp | $39 CAD |
-| Year | $99 CAD, up to 5 camps |
+| A club's first 3 paid camps | $39 CAD each |
+| Every paid camp after that | $29 CAD each |
+
+- One payment for one camp. No subscription, no yearly pass, no pack of camps, and no reset after a year without a camp.
+- Paid camps are counted per club, not per person. The free camp and refunded camps don't count.
+- Say "$29 a camp after that". Never "for life": it would be a promise that prices never change.
+
+Suggested by the decision council, to confirm when stage 5 is planned: at the 15 limit no family is turned away and no camp-day list or health note is locked, and the organizer gets a week to pay. A payment belongs to one camp, so changing the dates of an old camp doesn't make a free new one. Still needed: a refund rule.
+
+No coach has said yet that they would pay this. Ask the trial coaches: "Would you pay $39 each for your first 3 camps, then $29?"
 
 ### Similar tools, read December 2026
 | Tool | Price |
@@ -147,7 +155,7 @@ Each stage is finished, tested and on the test site before the next one starts.
 | [Campix](https://campix.io/pricing) | Free + 2%, or $79 CAD a month + 1.5% |
 
 ### Stage 5: organizers pay the owner
-Stripe Checkout, Stripe Billing for the yearly plan, and Stripe's own page for changing or cancelling. The server gives a plan only after Stripe's signed message arrives, never because a success page opened. Built in a Stripe sandbox with limited keys. Tax collection stays off until an accountant says what applies.
+Stripe Checkout with one-time payments. No subscriptions, so no Stripe Billing. The server marks a camp as paid only after Stripe's signed message arrives, never because a success page opened. Built in a Stripe sandbox with limited keys. Tax collection stays off until an accountant says what applies.
 
 ### Stage 6: parents pay by card (plan only)
 Stripe Connect with direct charges. Each organizer has their own full Stripe account and is the seller, pays Stripe's fees and handles refunds. The money goes to the organizer and never through the owner's account. Built on Accounts v2, with card payments switched on only once Stripe says the organizer's account is active.
