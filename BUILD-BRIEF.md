@@ -142,7 +142,19 @@ Each stage is finished, tested and on the test site before the next one starts.
 - Paid camps are counted per club, not per person. The free camp and refunded camps don't count.
 - Say "$29 a camp after that". Never "for life": it would be a promise that prices never change.
 
-Suggested by the decision council, to confirm when stage 5 is planned: at the 15 limit no family is turned away and no camp-day list or health note is locked, and the organizer gets a week to pay. A payment belongs to one camp, so changing the dates of an old camp doesn't make a free new one. Still needed: a refund rule.
+Suggested by the decision council, to confirm when stage 5 is planned: at the 15 limit no family is turned away and no camp-day list or health note is locked, and the organizer gets a week to pay. A payment belongs to one camp, so changing the dates of an old camp doesn't make a free new one.
+
+### Refunds to organizers (chosen by the owner, 2026-12-24; built in stage 5)
+- Full refund up to 7 days before the camp's first day. None after that.
+- **A refund cancels the camp**, so nobody gets the money back and still runs the camp here. The registration page says it is cancelled; camp day, check-in and group emails turn off for that camp. It can't be opened again.
+- Every family gets an email that the camp is cancelled. The organizer first sees a preview and the number of families, and must confirm.
+- The organizer can still see the family list, to pay parents back. Clean-up dates stay the same.
+- One automatic refund per club each year. After that the owner decides.
+- Cancelled inside the 7 days: no money back, but the owner can move the payment to the club's next camp. Families still get the email.
+- A refunded camp doesn't count toward the first 3 paid camps. Stripe keeps its fee on a refund.
+- What parents paid is between them and the organizer. It never goes through the owner.
+- The 7 days count from the camp's first day as it was when the organizer paid or as it is now, whichever is earlier. Otherwise moving the date would reopen the refund.
+- There is no "Cancel camp" yet, only "Close sign-up". A professional checks the wording before the first paying customer.
 
 No coach has said yet that they would pay this. Ask the trial coaches: "Would you pay $39 each for your first 3 camps, then $29?"
 

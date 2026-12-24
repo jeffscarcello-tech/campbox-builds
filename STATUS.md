@@ -50,7 +50,7 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site change
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
 - The owner approved the privacy page's words on 2026-12-24, for the trial. A professional should check it before the first paying customer. If the words change, ask again.
 - Turn Face ID on once on the live site: the one from the test site does not work there.
-- Prices are decided (2026-12-24): one free camp up to 15 athletes, then $39 each for a club's first 3 paid camps and $29 each after that, no reset. Rules are in BUILD-BRIEF.md, section 8. Next: ask the trial coaches if they would pay it. Stage 5 still needs its own yes.
+- Prices are decided (2026-12-24): one free camp up to 15 athletes, then $39 each for a club's first 3 paid camps and $29 each after that, no reset. Refunds up to 7 days before the camp, and a refund cancels the camp and tells every family. Rules are in BUILD-BRIEF.md, section 8. Next: ask the trial coaches if they would pay it. Stage 5 still needs its own yes.
 - Sign up one made-up child on the live site: the first real pass through the bot check.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
