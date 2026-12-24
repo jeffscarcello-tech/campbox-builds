@@ -47,7 +47,7 @@ Next: a new date letter, 0.4.3. Worker code t8, updater t3. The live site change
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
-- Read the privacy page (`/privacy`) and approve its words before real families sign up. Then a professional should check it before the first paying customer.
+- The owner approved the privacy page's words on 2026-12-24, for the trial. A professional should check it before the first paying customer. If the words change, ask again.
 - Sign up one made-up child on the live site: the first real pass through the bot check.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
