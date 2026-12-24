@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- **The live site, 2026-12-24, updater code t2.** `camptally.shotpulse.app` with its own Worker and database, starting on 0.4.0. Each site takes only its own folder, and trouble with one never stops the other.
 - **ct-20261224a (0.4.0), 2026-12-24, Worker code t5.** Fixes from the security check. A sign-in code works only on the phone that asked for it. Helpers have to say yes before they are in, see less, and can leave a club. Private links can be replaced and a wrong email address fixed. **Delete sign-ups** removes made-up ones in one go. Less stays on a phone, and signing out works with no signal. Daily limits on sign-ups, emails and backups.
 - **ct-20261223f (0.3.5), 2026-12-23.** The other half of the blurry top on iPhones: the top bar is now pinned, solid and as wide as the screen on every screen, which is what iOS looks for before it leaves its blur out. Settings spots an old Home Screen icon and says how to replace it.
 - **ct-20261223e (0.3.4), 2026-12-23.** The web address on the poster's tear-off tabs is always whole.
@@ -31,7 +32,8 @@ From iOS 26, a Home Screen app gets a blur over its top unless both of these are
 | Folder | What |
 |---|---|
 | `test/` | The build the test site installs: `app.json` and `build.txt` |
-| `live/`, `pending/` | Later: the live build, and one waiting for a yes |
+| `live/` | The build the live site installs. Only after the owner's yes, and always the same file that was tested in `test/` |
+| `pending/` | Later: a live build waiting for a yes |
 | `source/` | Everything the build is made from, the Worker code and the tests |
 | `logo-ideas/` | Logo choices |
 | `docs/` | Stage plans |
@@ -53,7 +55,9 @@ Worker code (`source/workers/`) does not go through GitHub. It is uploaded throu
 | `EMAIL`, `MAIL_FROM` | camptallytest | Cloudflare Email. On the test site it may write only to the addresses on its allowed list |
 | `SITE_URL` | camptallytest | The site's own address, for links in emails. No queued email goes out without it |
 | `DEV_CODES` = 1 | none, only in tests | Shows the sign-in code on screen, and only for `@example.com` addresses. Taken off the test site with t5. **Never set it on a real site** |
-| `TEST_DB`, `HOOK_SECRET` (secret) | camptally-updater | The database it installs into, and the webhook's signature |
+| `TEST_DB`, `LIVE_DB`, `HOOK_SECRET` (secret) | camptally-updater | The databases it installs into, and the webhook's signature |
+
+The live Worker `camptally` has the same settings as `camptallytest`, with its own database and `HEALTH_KEY`, no list of allowed addresses on `EMAIL`, and no `ADMIN_PASSWORD`.
 
 ## How the important parts work
 - **Each organizer sees only their own camps.** Every row carries the club's id, and every query goes through `scoped(env, org)`. Anything that belongs to someone else answers the same "not found" as something that doesn't exist.

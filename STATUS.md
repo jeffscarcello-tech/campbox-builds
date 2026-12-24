@@ -6,15 +6,16 @@ Last updated: 2026-12-24
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
 | `camptallytest.shotpulse.app` | t5 | ct-20261224a (0.4.0) | `/api/health` |
-| `camptally-updater.shotpulse.app` | t1 | - | open the address |
-| `camptally.shotpulse.app` (live) | not created yet. The owner said yes on 2026-12-24 | - | - |
+| `camptally-updater.shotpulse.app` | t2 | - | open the address |
+| `camptally.shotpulse.app` (**live**) | t5 | ct-20261224a (0.4.0) | `/api/health` |
 
-Next: a new date letter, 0.4.1. Worker code t6. Updater t2 is written and tested but not uploaded.
+Next: a new date letter, 0.4.1. Worker code t6, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
 - Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, secrets `HEALTH_KEY` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
-- Worker `camptally-updater`: `TEST_DB`, secret `HOOK_SECRET`. Timer every 5 minutes, and a GitHub webhook that installs within seconds of a push.
+- **Live:** database `camptally` (`48390909-0fb7-40f6-9c19-9cdb27caf540`) and Worker `camptally`: `DB`, `EMAIL` (may write to anyone, from one sender only), `MAIL_FROM`, `SITE_URL`, secret `HEALTH_KEY` (its own, made on Cloudflare and never shown). No `DEV_CODES` and no `ADMIN_PASSWORD`, so there is no install page. Same 5-minute timer.
+- Worker `camptally-updater`: `TEST_DB`, `LIVE_DB`, secret `HOOK_SECRET`. Timer every 5 minutes, and a GitHub webhook that installs within seconds of a push.
 - Sending address `camptally.shotpulse.app`.
 
 ## Done
@@ -33,6 +34,8 @@ Next: a new date letter, 0.4.1. Worker code t6. Updater t2 is written and tested
 - **Stage 4, first half, 0.4.0 and t5: the security check.** The claude-security skill read the whole repo: 30 findings, none critical or high, 17 medium, 13 low. All 30 have a fix and a test. The report stays out of this public repo (`CLAUDE-SECURITY-*`, git-ignored), so it is only in the session that ran it.
 - Tested for 0.4.0: all 45 suites (462 server checks, 95 security checks, every screen at 7 sizes in light and dark). On the real site 57 of 58 checks passed; the last one expected an old reason for an unsent email and was corrected, not run again.
 
+- **The live site, 2026-12-24.** Made after the owner's yes, with the same Worker code (same SHA-256) and the same build as the test site. `look.mjs` passed 8 of 8 on it: health, the first page on a phone and a computer, no install page. Nobody has signed in there yet and no email has been sent from it.
+
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
@@ -43,7 +46,7 @@ Next: a new date letter, 0.4.1. Worker code t6. Updater t2 is written and tested
 - Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
 - To decide before the live site: a bot check (Cloudflare Turnstile) on the parent form. For now there are limits and **Delete sign-ups**.
 - To know: a parent's private link works until clean-up unless the organizer replaces it.
-- **The live site has a yes (2026-12-24) but nothing is created yet.** Auto mode blocked the read-only look at Cloudflare that comes first; ask the owner. Then: check the names are free, database `camptally`, Worker `camptally` (the same t5 code, its own new `HEALTH_KEY`, no `DEV_CODES`, no `ADMIN_PASSWORD`, 5-minute timer), the address, updater t2 with `LIVE_DB`, then copy `test/` to `live/`.
+- Sign in once on the live site with an emailed code, then add its icon from `/index.html`.
 - Inviting coaches needs its own yes.
 - Whether to add the test site to the weekly app health check.
 

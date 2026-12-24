@@ -17,6 +17,6 @@
 
 `harness.mjs` is the stand-in site, `kit.mjs` the shared browser steps, `browser/views.mjs` the list of screens. All names and emails are made up.
 
-`live.mjs` is run by hand against the real test site: see its first lines. It uses made-up addresses, which the test site refuses to email. Delete its two clubs afterwards.
+`look.mjs` looks at a real site and changes nothing, so it is the one for the live site. `live.mjs` makes clubs and sign-ups: **test site only**. It is run by hand against the real test site: see its first lines. It uses made-up addresses, which the test site refuses to email. Delete its two clubs afterwards.
 
 Not covered: real email and a real iPhone.
