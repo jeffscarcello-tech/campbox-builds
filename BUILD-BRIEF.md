@@ -141,7 +141,7 @@ Each stage is finished, tested and on the test site before the next one starts.
 ### Similar tools, read December 2026
 | Tool | Price |
 |---|---|
-| [CampPulse 360](https://camppulse360.com/pricing) | $2 per sign-up + 1.5% |
+| [CampPulse 360](https://camppulse360.com/pricing) | US$2 per sign-up + 1.5%. Also takes e-transfer |
 | [Campio](https://campio.io/pricing) | $5 per player, + 3% if it handles payments |
 | [Camp Network](https://campnetwork.com/pricing) | US$75 a month beyond 50 sign-ups a year paid outside its system |
 | [Campix](https://campix.io/pricing) | Free + 2%, or $79 CAD a month + 1.5% |
