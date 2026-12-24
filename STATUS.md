@@ -1,19 +1,19 @@
 # CampTally status
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t4 | ct-20261223f (0.3.5) | `/api/health` |
+| `camptallytest.shotpulse.app` | t5 | ct-20261224a (0.4.0) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t1 | - | open the address |
 | Live | not created, needs a yes in stage 4 | - | - |
 
-Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, updater t2.
+Next: a new date letter, 0.4.1. Worker code t6, updater t2.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
-- Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, `DEV_CODES` (test only), secrets `HEALTH_KEY` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
+- Worker `camptallytest`: `DB`, `EMAIL` (may send to one address only, set on Cloudflare), `MAIL_FROM`, `SITE_URL`, secrets `HEALTH_KEY` and `ADMIN_PASSWORD`. Timer every 5 minutes for emails, clean-up and offers that ran out. Nobody has the admin password: set a new one if the backup install page is ever needed.
 - Worker `camptally-updater`: `TEST_DB`, secret `HOOK_SECRET`. Timer every 5 minutes, and a GitHub webhook that installs within seconds of a push.
 - Sending address `camptally.shotpulse.app`.
 
@@ -30,6 +30,9 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Not tested: a real confirmation email arriving, the rest on a real iPhone (Text, Email and Call buttons, a gym with no signal), printing on paper, the Excel file in Excel or Numbers.
 - Seen once in stage 1 and not explained: a saved sign-up whose "you're in" page never loaded. Not seen since; the page now asks again after 8 seconds.
 
+- **Stage 4, first half, 0.4.0 and t5: the security check.** The claude-security skill read the whole repo: 30 findings, none critical or high, 17 medium, 13 low. All 30 have a fix and a test. The report stays out of this public repo (`CLAUDE-SECURITY-*`, git-ignored), so it is only in the session that ran it.
+- Tested for 0.4.0: all 45 suites (462 server checks, 95 security checks, every screen at 7 sizes in light and dark). On the real site 57 of 58 checks passed; the last one expected an old reason for an unsent email and was corrected, not run again.
+
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
@@ -37,7 +40,9 @@ Next: a new date letter, 0.3.6 for a fix or 0.4.0 for stage 4. Worker code t5, u
 - Print one poster.
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
-- **Stage 4 has a yes for the security check only.** It has not run yet: the claude-security skill needs Dynamic workflows, turned on in `.claude/settings.json`, and a session started after that. Run it on the whole repo at medium effort, then fix what it finds, with a test for each fix.
+- Open Settings, Check for updates, and sign out and in once with an emailed code: the code now works only on the phone that asked.
+- To decide before the live site: a bot check (Cloudflare Turnstile) on the parent form. For now there are limits and **Delete sign-ups**.
+- To know: a parent's private link works until clean-up unless the organizer replaces it.
 - Inviting coaches needs its own yes, and so does the live site.
 - Whether to add the test site to the weekly app health check.
 
