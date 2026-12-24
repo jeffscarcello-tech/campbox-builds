@@ -11,7 +11,7 @@ const sub = t => t.replaceAll('__BUILD__', build).replaceAll('__LABEL__', label)
 /* text size (Settings, Look): sizes up to 26px grow with --ts, which is 1 unless Large or Largest is chosen */
 const grow = t => t.replace(/font-size:(\d+(?:\.\d+)?)px/g, (m, n) => (+n <= 26 ? 'font-size:calc(' + n + 'px*var(--ts,1))' : m));
 const css = read('css/base.css').replaceAll('__ACC_L__', brand.light.acc).replaceAll('__ONACC_L__', brand.light.onacc).replaceAll('__ACC_D__', brand.dark.acc).replaceAll('__ONACC_D__', brand.dark.onacc);
-const APP = ['util', 'avatar', 'ui', 'pdf', 'qr', 'print', 'poster', 'mail', 'settings', 'camps', 'xlsx', 'people', 'person', 'campday', 'help', 'app'], PARENT = ['util', 'pdf', 'parent'];
+const APP = ['util', 'avatar', 'ui', 'pdf', 'qr', 'print', 'poster', 'mail', 'passkey', 'settings', 'camps', 'xlsx', 'people', 'person', 'campday', 'help', 'app'], PARENT = ['util', 'pdf', 'parent'];
 function page(file, mods, end) {
   const js = mods.map(m => read('js/' + m + '.js')).join('\n') + (end || ''); if (/<\/script/i.test(js)) throw new Error('script end tag inside js'); new vm.Script(js, { filename: file });
   const html = sub(grow(read(file).replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js)));

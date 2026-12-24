@@ -27,7 +27,7 @@
   /* ---------- sign-in ---------- */
   const foot = () => '<p class="dim small" style="text-align:center">Version ' + APP.label + ' (' + APP.build + '). <a id="fPriv" href="/privacy" target="_blank" rel="noopener" style="color:inherit">Privacy</a></p>';
   const hero = t => '<div class="logo"><img src="/icon.svg?v=' + APP.build + '" alt=""><h1>Camp<b>Tally</b></h1><p>' + t + '</p></div>';
-  const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button></div>' + foot() + '</main>';
+  const signInHtml = () => '<main class="main" id="main" style="padding-top:calc(var(--sat) + 8px);padding-bottom:calc(var(--sab) + 16px)">' + hero('Camp sign-up, waivers and spots, from your phone.') + '<div class="card" id="siBox"><h2>Sign in</h2>' + F.text('siEmail', 'Your email', '', { type: 'email', mode: 'email', ac: 'email', caps: 'off', ph: 'you@example.com', hint: 'New here? The same button makes your account.' }) + '<p></p><button class="btn pri" id="siGo">Email me a code</button>' + CT.passkey.button() + '</div>' + foot() + '</main>';
   /* a number this phone makes up once and keeps, also after signing out: the server knows a phone that signed in before by it, so
      strangers guessing codes can't lock its owner out. It says nothing about who it is */
   let devN = null; const dev = () => { if (devN) return devN; try { devN = localStorage.getItem('ct_dev'); } catch (e) {} if (!/^[a-f0-9]{48}$/.test(devN || '')) { devN = U.hex(24); try { localStorage.setItem('ct_dev', devN); } catch (e) {} } return devN; };
@@ -40,12 +40,14 @@
       $('#siBack').onclick = () => render(true); $('#siVer').onclick = verify; $('#siCode').oninput = e => { if (/^\d{6}$/.test(e.target.value)) verify(); }; $('#siCode').focus();
     };
     const verify = () => { const c = $('#siCode').value.trim(); if (!/^\d{6}$/.test(c)) return err('siCode', 'Enter the 6 digits.'); err();
-      busy($('#siVer'), async () => { const no = () => { $('#siBox').innerHTML = trialHtml(email) + '<button class="btn pri" id="siBack">Use a different email</button>'; $('#siBack').onclick = () => render(true); }; await sayBye(); const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, id: ask, dev: dev(), device: device() } }); if (r.ok) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; s.invites = r.invites || []; may(r); save(); opening(); if (r.orgs.length) toast('Signed in'); return; } if (r.error === 'trial') return no(); err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
-    $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
+      busy($('#siVer'), async () => { const no = () => { $('#siBox').innerHTML = trialHtml(email) + '<button class="btn pri" id="siBack">Use a different email</button>'; $('#siBack').onclick = () => render(true); }; await sayBye(); const r = await U.fetchJson('/api/auth/verify', { method: 'POST', body: { email, code: c, id: ask, dev: dev(), device: device() } }); if (r.ok) return enter(r); if (r.error === 'trial') return no(); err('siCode', r.error === 'wrong_code' ? 'That code is not right. ' + (r.triesLeft ? U.plural(r.triesLeft, 'try', 'tries') + ' left.' : 'Ask for a new one.') : r.error === 'slow_down' ? 'Too many tries. Wait a little.' : 'That code has expired. Go back and ask for a new one.'); }); };
+    CT.passkey.bind(sayBye, dev(), enter); $('#siGo').onclick = start; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') start(); };
   }
-  /* on a camp day, camp day is what people open the app for */
-  function opening() { go(CT.day.on() ? 'day' : 'camps'); toDay(); }
-  function toDay() { if (!CT.day.on() && org() && !st().camps) CT.camps.reload().then(() => { if (view === 'camps' && CT.day.on() && !CT.ui.isOpen() && CT.camps.key() === 'list') go('day'); }).catch(() => {}); }
+  /* signed in, with a code or with Face ID */
+  function enter(r) { const s = st(); s.token = r.token; s.user = r.user; s.orgs = r.orgs; s.org = r.orgs[0] ? r.orgs[0].id : null; s.invites = r.invites || []; may(r); save(); CT.passkey.want(r); opening(); if (r.orgs.length) toast('Signed in'); }
+  /* on a camp day, camp day is what people open the app for. Face ID is offered only after that is known */
+  function opening() { go(CT.day.on() ? 'day' : 'camps'); Promise.resolve(toDay()).then(CT.passkey.offer); }
+  function toDay() { if (!CT.day.on() && org() && !st().camps) return CT.camps.reload().then(() => { if (view === 'camps' && CT.day.on() && !CT.ui.isOpen() && CT.camps.key() === 'list') go('day'); }).catch(() => {}); }
   /* signing out clears this phone first, with or without signal. The server is told right after, or when there is signal again */
   let byes = []; try { const l = JSON.parse(localStorage.getItem('ct_bye')); if (Array.isArray(l)) byes = l; } catch (e) {} let bying = null;
   const keepByes = () => { try { if (byes.length) localStorage.setItem('ct_bye', JSON.stringify(byes)); else localStorage.removeItem('ct_bye'); } catch (e) {} };
@@ -72,7 +74,7 @@
   function bindFirst() {
     bindInv(); $('#fcOut').onclick = () => leave(false); if ($('#fcOwn')) { $('#fcOwn').onclick = () => { ownClub = true; render(true); }; return; } if (!$('#fcGo')) return;
     CT.ui.wireForm($('#main')); const read = CT.settings.bindClub($('#main'), { logo: null, color: '#1d5fbf' });
-    $('#fcGo').onclick = () => busy($('#fcGo'), async () => { const r = await api('POST', '/api/orgs', read()); if (r.error === 'check') return F.errs(r.fields, CT.settings.CLUB); if (!r.ok) return toast(msg(r)); const s = st(); s.orgs.push(r.org); s.org = r.org.id; save(); go('camps'); });
+    $('#fcGo').onclick = () => busy($('#fcGo'), async () => { const r = await api('POST', '/api/orgs', read()); if (r.error === 'check') return F.errs(r.fields, CT.settings.CLUB); if (!r.ok) return toast(msg(r)); const s = st(); s.orgs.push(r.org); s.org = r.org.id; save(); go('camps'); CT.passkey.offer(); });
   }
 
   /* ---------- report a problem: counts and phone type only, never a name ---------- */

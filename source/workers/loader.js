@@ -2,12 +2,13 @@
    a Worker deploy). Sign-in, rate limits, app serving and manual install are adapted from CrankPulse loader.js (read only original). */
 
 /* ===== Settings ===== */
-const LOADER = 't7';
+const LOADER = 't8';
 const APP_KIND = 'camptally';
 const CODE_MINUTES = 10;          // sign-in code lifetime
 const CODE_TRIES = 5;             // guesses allowed per code
 const BAD_CODES = 20;             // wrong codes a day for one email address. A phone that has signed in before has its own count
 const MAX_DEVICES = 5;            // phones signed in per account
+const MAX_PASSKEYS = 10, PK_MINUTES = 5;   // devices that can sign in with Face ID, per account, and how long one try may take
 const SESSION_DAYS = 180;         // an unused sign-in ends after this
 const MAX_COACHES = 200;          // coaches on the trial list
 const MAX_CLUBS = 3, MAX_CAMPS = 200, MAX_GROUPS = 40, MAX_QUESTIONS = 15, MAX_KIDS = 8;
@@ -75,6 +76,9 @@ async function ready(env) {
     /* a code belongs to the phone that asked: id is the hash of a number only that phone has. own: it has signed in to this account before */
     T('codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, own TEXT)'),
     T('known (k TEXT PRIMARY KEY, uid TEXT NOT NULL, at INTEGER NOT NULL)'),
+    /* Face ID and the like: k is the public key only. pkch: questions that wait for one signed answer, kept as a hash */
+    T('passkeys (id TEXT PRIMARY KEY, uid TEXT NOT NULL, k TEXT NOT NULL, cnt INTEGER NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, last INTEGER NOT NULL)'),
+    T('pkch (ch TEXT PRIMARY KEY, kind TEXT NOT NULL, uid TEXT NOT NULL, exp INTEGER NOT NULL)'),
     T('coaches (email TEXT PRIMARY KEY, at INTEGER NOT NULL)'),   // who may start a club during the trial
     /* someone asked to help. They are in no club, and the club learns nothing about them, until they say yes */
     T("invites (id TEXT PRIMARY KEY, org TEXT NOT NULL, email TEXT NOT NULL, perms TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL, UNIQUE (org, email))"),
@@ -202,11 +206,107 @@ const clubsOf = async (env, u) => Object.assign({ orgs: await myOrgs(env, u.id),
 /* a phone's own number (made once, sent only when signing in), kept as a hash together with the address */
 const devKey = async (email, dev) => (/^[a-f0-9]{48}$/.test(dev || '') ? sha('dev:' + email + ':' + dev) : null);
 
+/* ---------- sign in with Face ID, Touch ID, a fingerprint or Windows Hello ----------
+   From CrankPulse loader c12 (read only original). The device keeps the private key and does the face check. Here: the public key, and a
+   question that is good for one answer. A key works only on this exact address, so a new address means turning it on again */
+const b64u = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pkBytes = s => { if (typeof s !== 'string' || !/^[A-Za-z0-9_-]{1,8000}$/.test(s)) throw new Error('b64'); return b64bytes(s.replace(/-/g, '+').replace(/_/g, '/')); };
+const sameBytes = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; };
+/* the small part of CBOR that passkeys use; returns [value, next position] */
+function cbor(b, o, depth) {
+  if (o >= b.length || depth > 6) throw new Error('cbor');
+  const major = b[o] >> 5, low = b[o] & 31; let n = low; o++;
+  if (low >= 24) { const k = { 24: 1, 25: 2, 26: 4 }[low]; if (!k || o + k > b.length) throw new Error('cbor'); n = 0; for (let i = 0; i < k; i++) n = n * 256 + b[o++]; }
+  if (major === 0) return [n, o];
+  if (major === 1) return [-1 - n, o];
+  if (major === 2 || major === 3) { if (o + n > b.length) throw new Error('cbor'); const v = b.slice(o, o + n); return [major === 2 ? v : new TextDecoder().decode(v), o + n]; }
+  if (major === 4) { const a = []; for (let i = 0; i < n; i++) { const r = cbor(b, o, depth + 1); a.push(r[0]); o = r[1]; } return [a, o]; }
+  if (major === 5) { const m = new Map(); for (let i = 0; i < n; i++) { const k = cbor(b, o, depth + 1), v = cbor(b, k[1], depth + 1); m.set(k[0], v[0]); o = v[1]; } return [m, o]; }
+  if (major === 7 && low < 24) return [null, o];
+  throw new Error('cbor');
+}
+/* checks what the browser signed: the right kind, our address, and a challenge we gave out, used once */
+async function pkClient(env, url, cdj, type, kind, uid) {
+  const c = JSON.parse(new TextDecoder().decode(cdj));
+  if (c.type !== type || c.origin !== url.origin || c.crossOrigin === true || typeof c.challenge !== 'string') throw new Error('client');
+  const row = await env.DB.prepare('DELETE FROM pkch WHERE ch = ?1 AND kind = ?2 AND uid = ?3 AND exp > ?4 RETURNING ch').bind(await sha('pk:' + c.challenge), kind, uid, nowMs(env)).first();
+  if (!row) throw new Error('challenge');
+}
+/* the authenticator's part: made for this address, by a person (0x01) who passed the face, finger or passcode check (0x04) */
+async function pkAuthData(ad, url) {
+  if (ad.length < 37 || !sameBytes(ad.slice(0, 32), new Uint8Array(await crypto.subtle.digest('SHA-256', enc(url.hostname)))) || (ad[32] & 5) !== 5) throw new Error('authdata');
+  return { flags: ad[32], count: ((ad[33] << 24) | (ad[34] << 16) | (ad[35] << 8) | ad[36]) >>> 0 };
+}
+function pkKey(k) {
+  if (!(k instanceof Map)) throw new Error('key');
+  const by = (v, n) => { if (!(v instanceof Uint8Array) || (n ? v.length !== n : v.length < 256 || v.length > 512)) throw new Error('key'); return b64u(v); };
+  if (k.get(1) === 2 && k.get(3) === -7 && k.get(-1) === 1) return { kty: 'EC', crv: 'P-256', x: by(k.get(-2), 32), y: by(k.get(-3), 32) };
+  if (k.get(1) === 3 && k.get(3) === -257 && k.get(-2) instanceof Uint8Array && k.get(-2).length <= 4) return { kty: 'RSA', n: by(k.get(-1)), e: b64u(k.get(-2)) };
+  throw new Error('key');
+}
+const pkImport = k => crypto.subtle.importKey('jwk', k, k.kty === 'EC' ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+/* a phone's ECDSA signature is DER (two numbers); the crypto here wants them as 64 plain bytes */
+function derToRaw(d) {
+  const out = new Uint8Array(64); let o = 2; if (d[0] !== 0x30 || d[1] !== d.length - 2) throw new Error('der');
+  for (const at of [32, 64]) { if (d[o] !== 2) throw new Error('der'); const n = d[o + 1]; let v = d.slice(o + 2, o + 2 + n); if (!n || v.length !== n) throw new Error('der'); o += 2 + n; while (v.length > 32 && v[0] === 0) v = v.slice(1); if (v.length > 32) throw new Error('der'); out.set(v, at - v.length); }
+  if (o !== d.length) throw new Error('der'); return out;
+}
+async function pkChallenge(env, kind, uid) {
+  const ch = b64u(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare('INSERT INTO pkch (ch, kind, uid, exp) VALUES (?1, ?2, ?3, ?4)').bind(await sha('pk:' + ch), kind, uid, nowMs(env) + PK_MINUTES * 60000).run(); return ch;
+}
+async function pkSignIn(request, env, op, b) {
+  const url = new URL(request.url); if (!(await allow(env, 'pk:ip:' + ip(request), 120, 3600000))) return bad('slow_down', 429);
+  if (op === 'pkstart') return json({ ok: true, challenge: await pkChallenge(env, 'get', ''), rpId: url.hostname });
+  let row;
+  try {
+    const cdj = pkBytes(b.cdj), ad = pkBytes(b.ad), sig = pkBytes(b.sig); pkBytes(b.id); await pkClient(env, url, cdj, 'webauthn.get', 'get', ''); const count = (await pkAuthData(ad, url)).count;
+    row = await env.DB.prepare('SELECT p.k, p.cnt, u.id, u.email, u.name, u.look FROM passkeys p JOIN users u ON u.id = p.uid WHERE p.id = ?1').bind(b.id).first(); if (!row) return bad('no_passkey');
+    if (b.uh && new TextDecoder().decode(pkBytes(b.uh)) !== row.id) throw new Error('user');
+    const k = JSON.parse(row.k), h = new Uint8Array(await crypto.subtle.digest('SHA-256', cdj)), data = new Uint8Array(ad.length + 32); data.set(ad); data.set(h, ad.length);
+    if (!(await crypto.subtle.verify(k.kty === 'EC' ? { name: 'ECDSA', hash: 'SHA-256' } : 'RSASSA-PKCS1-v1_5', await pkImport(k), k.kty === 'EC' ? derToRaw(sig) : sig, data))) throw new Error('signature');
+    /* a counter that doesn't grow means a copied key (Apple's stay at 0). Checked while saving, so a key removed at this moment doesn't get in either */
+    if (!(await env.DB.prepare('UPDATE passkeys SET cnt = ?2, last = ?3 WHERE id = ?1 AND (cnt < ?2 OR (cnt = 0 AND ?2 = 0)) RETURNING id').bind(b.id, count, nowMs(env)).first())) throw new Error('counter');
+  } catch (e) { return bad('bad_passkey'); }
+  return newSession(env, row, b);
+}
+/* the devices that can sign in to this account: see them, add this one, take one off */
+async function passkeys(request, env, op) {
+  const u = await who(request, env); if (!u) return bad('signed_out', 401); const url = new URL(request.url), list = (await env.DB.prepare('SELECT id, name, at, last FROM passkeys WHERE uid = ?1 ORDER BY at, id').bind(u.id).all()).results || [];
+  if (op === '' && request.method === 'GET') return json({ list: list.map(p => ({ id: p.id, name: p.name, at: p.at, used: p.last })) });
+  if (request.method !== 'POST') return gone(); const { b, err } = await body(request, 5000); if (err) return err; if (!(await allow(env, 'pk:u:' + u.id, 40, 3600000))) return bad('slow_down', 429);
+  if (op === 'remove') { await env.DB.prepare('DELETE FROM passkeys WHERE id = ?1 AND uid = ?2').bind(String(b.id || ''), u.id).run(); return json({ ok: true }); }
+  if (op === 'start') return list.length >= MAX_PASSKEYS ? bad('too_many') : json({ ok: true, challenge: await pkChallenge(env, 'create', u.id), rpId: url.hostname, uh: b64u(enc(u.id)), email: u.email, have: list.map(p => p.id) });
+  if (op !== 'add') return gone();
+  let id, k, count;
+  try {
+    const cdj = pkBytes(b.cdj), ao = pkBytes(b.ao); await pkClient(env, url, cdj, 'webauthn.create', 'create', u.id);
+    const m = cbor(ao, 0, 0)[0], ad = m instanceof Map && m.get('authData'); if (!(ad instanceof Uint8Array)) throw new Error('attestation');
+    const a = await pkAuthData(ad, url); if (!(a.flags & 0x40) || ad.length < 56) throw new Error('no key');
+    const n = (ad[53] << 8) | ad[54]; if (!n || n > 1023 || 55 + n >= ad.length) throw new Error('id');
+    id = b64u(ad.slice(55, 55 + n)); if (id !== b.id) throw new Error('id'); k = pkKey(cbor(ad, 55 + n, 0)[0]); await pkImport(k); count = a.count;
+  } catch (e) { return bad('bad_passkey'); }
+  /* the number is counted while saving, so many at the same moment can't go over it */
+  const r = await env.DB.prepare('INSERT INTO passkeys (id, uid, k, cnt, name, at, last) SELECT ?1, ?2, ?3, ?4, ?5, ?6, 0 WHERE (SELECT COUNT(*) FROM passkeys WHERE uid = ?2) < ?7 ON CONFLICT(id) DO NOTHING RETURNING id').bind(id, u.id, JSON.stringify(k), count, line(b.name, 40) || 'Device', nowMs(env), MAX_PASSKEYS).first();
+  return r ? json({ ok: true }) : bad('bad_passkey');
+}
+/* signs a phone in, whichever way it got here. Keeps the newest MAX_DEVICES phones. passkey: is Face ID on for this account (the app offers it when not) */
+async function newSession(env, u, b) {
+  const token = rand(24), t = nowMs(env), dk = await devKey(u.email, b.dev);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO sessions (th, uid, device, created, last) VALUES (?1, ?2, ?3, ?4, ?4)').bind(await sha('tok:' + token), u.id, line(b.device, 80), t),
+    env.DB.prepare('DELETE FROM sessions WHERE uid = ?1 AND th NOT IN (SELECT th FROM sessions WHERE uid = ?1 ORDER BY last DESC, created DESC LIMIT ?2)').bind(u.id, MAX_DEVICES),
+    ...(dk ? [env.DB.prepare('INSERT OR REPLACE INTO known (k, uid, at) VALUES (?1, ?2, ?3)').bind(dk, u.id, t), env.DB.prepare('DELETE FROM known WHERE uid = ?1 AND k NOT IN (SELECT k FROM known WHERE uid = ?1 ORDER BY at DESC LIMIT 10)').bind(u.id)] : [])]);
+  const pk = await env.DB.prepare('SELECT 1 FROM passkeys WHERE uid = ?1 LIMIT 1').bind(u.id).first();
+  return json(Object.assign({ ok: true, token, user: userOut(Object.assign({}, u, { look: u.look ? JSON.parse(u.look) : null })), passkey: !!pk }, await clubsOf(env, u)));
+}
+
 async function auth(request, env, op) {
   if (request.method !== 'POST') return gone();
   const { b, err } = await body(request, 5000); if (err) return err;
   const email = String(b.email || '').trim().toLowerCase(), t = nowMs(env);
   const from = ip(request), H = 3600000;
+  if (op === 'pkstart' || op === 'pkfinish') return pkSignIn(request, env, op, b);
   if (op === 'start') {
     if (!EMAIL_RE.test(email)) return bad('bad_email');
     /* a phone that has signed in to this account before has its own limits, so strangers asking for codes can't shut its owner out */
@@ -234,16 +334,10 @@ async function auth(request, env, op) {
     await giveBack(env, [day]);
     /* during the trial a new account needs the owner's yes or a club that asked. Said only now, so nobody can try out who is on the list */
     if (!(await env.DB.prepare('SELECT 1 FROM users WHERE email = ?1').bind(email).first()) && !(await mayStart(env, email)) && !(await invitesOf(env, { email })).length) { await env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email).run(); return bad('trial', 403); }
-    const token = rand(24);
     await env.DB.batch([env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email), env.DB.prepare("INSERT OR IGNORE INTO users (id, email, name, created) VALUES (?1, ?2, '', ?3)").bind(newId('u'), email, t)]);
-    const u = await env.DB.prepare('SELECT id, email, name, look FROM users WHERE email = ?1').bind(email).first(), dk = await devKey(email, b.dev); u.look = u.look ? JSON.parse(u.look) : null;
-    await env.DB.batch([
-      env.DB.prepare('INSERT INTO sessions (th, uid, device, created, last) VALUES (?1, ?2, ?3, ?4, ?4)').bind(await sha('tok:' + token), u.id, line(b.device, 80), t),
-      env.DB.prepare('DELETE FROM sessions WHERE uid = ?1 AND th NOT IN (SELECT th FROM sessions WHERE uid = ?1 ORDER BY last DESC, created DESC LIMIT ?2)').bind(u.id, MAX_DEVICES),
-      ...(dk ? [env.DB.prepare('INSERT OR REPLACE INTO known (k, uid, at) VALUES (?1, ?2, ?3)').bind(dk, u.id, t), env.DB.prepare('DELETE FROM known WHERE uid = ?1 AND k NOT IN (SELECT k FROM known WHERE uid = ?1 ORDER BY at DESC LIMIT 10)').bind(u.id)] : [])]);
-    return json(Object.assign({ ok: true, token, user: userOut(u) }, await clubsOf(env, u)));
+    return newSession(env, await env.DB.prepare('SELECT id, email, name, look FROM users WHERE email = ?1').bind(email).first(), b);
   }
-  if (op === 'logout') { const u = await who(request, env); if (u) await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE ' + (b.all ? 'uid' : 'th') + ' = ?1').bind(b.all ? u.id : u.th), ...(b.all ? [env.DB.prepare('DELETE FROM known WHERE uid = ?1').bind(u.id)] : [])]); return json({ ok: true }); }
+  if (op === 'logout') { const u = await who(request, env); if (u) await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE ' + (b.all ? 'uid' : 'th') + ' = ?1').bind(b.all ? u.id : u.th), ...(b.all ? [env.DB.prepare('DELETE FROM known WHERE uid = ?1').bind(u.id), env.DB.prepare('DELETE FROM passkeys WHERE uid = ?1').bind(u.id)] : [])]); return json({ ok: true }); }
   return gone();
 }
 async function account(request, env, p) {
@@ -1031,7 +1125,7 @@ const alone = async (r, fn) => { try { await fn(); } catch (e) { console.error('
 async function cleanUp(env) {
   const t = nowMs(env), cut = new Date(t - (HEALTH_DAYS + 1) * DAY).toISOString().slice(0, 10);
   await env.DB.batch([sys(env, 'clean up', 'UPDATE kids SET hn = NULL WHERE hn IS NOT NULL AND camp IN (SELECT id FROM camps WHERE fin < ?1)', cut),
-    env.DB.prepare('DELETE FROM codes WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM invites WHERE at < ?1').bind(t - INVITE_DAYS * DAY), env.DB.prepare('DELETE FROM known WHERE at < ?1').bind(t - 400 * DAY), env.DB.prepare('DELETE FROM rl WHERE w < ?1').bind(t - DAY), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(t - SESSION_DAYS * DAY)]);
+    env.DB.prepare('DELETE FROM codes WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM pkch WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM invites WHERE at < ?1').bind(t - INVITE_DAYS * DAY), env.DB.prepare('DELETE FROM known WHERE at < ?1').bind(t - 400 * DAY), env.DB.prepare('DELETE FROM rl WHERE w < ?1').bind(t - DAY), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(t - SESSION_DAYS * DAY)]);
   const o = await sys(env, 'offers that ran out', "SELECT DISTINCT org FROM kids WHERE status = 'offer' AND offer <= ?1", t).all(); for (const r of o.results || []) await alone(r, () => lapse(scoped(env, r.org), t));
   /* an email whose sending was cut off: nobody knows if it went, so it is never sent again by itself. Finished ones are kept 60 days */
   await env.DB.batch([sys(env, 'clean up', "UPDATE mailq SET status = 'no', why = 'unsure' WHERE status = 'send' AND due < ?1", t - 900000), sys(env, 'clean up', "DELETE FROM mailq WHERE status IN ('sent', 'no') AND at < ?1", t - 60 * DAY)]);
@@ -1047,6 +1141,7 @@ async function route(request, env, ctx) {
   const url = new URL(request.url), p = url.pathname;
   await ready(env);
   if (p.startsWith('/api/auth/')) return auth(request, env, p.slice(10));
+  if (p === '/api/me/passkey' || p.startsWith('/api/me/passkey/')) return passkeys(request, env, p.slice(16));
   if (['/api/me', '/api/me/profile', '/api/me/invites', '/api/me/leave', '/api/orgs'].includes(p)) return account(request, env, p);
   if (p === '/api/site/coaches' || p === '/api/site/coaches/remove') return coaches(request, env, p);
   if (p.startsWith('/api/o/')) return organizer(request, env, p.slice(7), url, ctx);

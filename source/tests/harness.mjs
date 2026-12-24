@@ -2,7 +2,7 @@
 // Runs the REAL loader.js and updater.js against node:sqlite standing in for D1.
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url'; import C from 'node:crypto';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wdir = path.join(here, '..', 'workers');
 export function makeD1() {
@@ -39,6 +39,16 @@ export function botCheck(site, answer) {
     if (!/^good/.test(q.response) || used.has(q.response)) return new Response(JSON.stringify({ success: false, 'error-codes': [used.has(q.response) ? 'timeout-or-duplicate' : 'invalid-input-response'] })); used.add(q.response); return new Response(JSON.stringify({ success: true, hostname: new URL(site.env.SITE_URL).hostname, action: 'signup' }));
   };
   return { asked, undo: () => { globalThis.fetch = real; } };
+}
+/* a stand-in for one device's Face ID: makes a key and signs like a real one (-7: iPhones, -257: some Windows computers). o bends one part, to see it refused */
+export function faceId(site, alg = -7) {
+  const u = b => Buffer.from(b).toString('base64url'), sha = b => C.createHash('sha256').update(b).digest(), id = C.randomBytes(20), k = alg === -7 ? C.generateKeyPairSync('ec', { namedCurve: 'P-256' }) : C.generateKeyPairSync('rsa', { modulusLength: 2048 }), j = k.publicKey.export({ format: 'jwk' }), at = n => Buffer.from(j[n], 'base64url'); let count = 0;
+  const head = (m, n) => Buffer.from(n < 24 ? [m << 5 | n] : n < 256 ? [m << 5 | 24, n] : [m << 5 | 25, n >> 8, n & 255]), cb = v => (typeof v === 'number' ? (v < 0 ? head(1, -1 - v) : head(0, v)) : typeof v === 'string' ? Buffer.concat([head(3, v.length), Buffer.from(v)]) : Buffer.isBuffer(v) ? Buffer.concat([head(2, v.length), v]) : Buffer.concat([head(5, v.size), ...[...v].flatMap(e => e.map(cb))]));
+  const cose = () => cb(alg === -7 ? new Map([[1, 2], [3, -7], [-1, 1], [-2, at('x')], [-3, at('y')]]) : new Map([[1, 3], [3, -257], [-1, at('n')], [-2, at('e')]])), host = () => new URL(site.url);
+  const cdj = (type, ch, o) => Buffer.from(JSON.stringify({ type: o.type || type, challenge: o.challenge || ch, origin: o.origin || host().origin, crossOrigin: !!o.cross })), ad = (flags, o) => { const n = Buffer.alloc(4); n.writeUInt32BE(o.count === undefined ? count : o.count); return Buffer.concat([sha(o.host || host().hostname), Buffer.from([o.flags === undefined ? flags : o.flags]), n]); };
+  return { id: u(id), step: () => ++count,
+    make: (s, o = {}) => ({ id: o.id || u(id), cdj: u(cdj('webauthn.create', s.challenge, o)), ao: u(cb(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', Buffer.concat([ad(0x45, o), Buffer.alloc(16), Buffer.from([0, 20]), id, o.cose || cose()])]]))), name: o.name || 'iPhone' }),
+    sign: (s, uid, o = {}) => { const c = cdj('webauthn.get', s.challenge, o), a = ad(5, o); return { id: o.id || u(id), cdj: u(c), ad: u(a), sig: u(C.sign('sha256', Buffer.concat([a, sha(c)]), k.privateKey)), uh: uid ? u(uid) : '', device: 'iPhone' }; } };
 }
 export const HEALTH_KEY = Buffer.alloc(32, 7).toString('base64');   // made up, for tests only
 export async function startSite(opts = {}) {
