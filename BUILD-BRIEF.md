@@ -13,7 +13,7 @@ Camp registration that a coach can set up on a phone in under 10 minutes. The bu
 
 **It fails if** one organizer ever sees another's families, two families get the same last spot, a health note leaks, or a coach needs help to publish a first camp.
 
-**Not in this version:** card payments from parents, leagues and team schedules, overnight-camp features, text messages, French, an App Store app, photos of anyone.
+**Not in this version:** leagues and team schedules, overnight-camp features, text messages, French, an App Store app, photos of anyone.
 
 ## 2. Decisions (owner, 2026-12-22)
 
@@ -123,7 +123,7 @@ Each stage is finished, tested and on the test site before the next one starts.
 | **3. Emails, camp day, rosters** | Confirmation, offer and group emails; check-in and sign-out with no signal; helpers; PDF rosters; QR code and poster; clean-up dates |
 | **4. Security and trial** | `claude-security` run and its findings fixed, live site set up after a yes, then 2 or 3 coaches the owner knows |
 | **5. Plans and About page** | Organizers pay the owner through Stripe, in test mode until a yes. About, Privacy and Terms pages |
-| **6. Parents' card payments** | Only if the trial coaches ask |
+| **6. Parents' card payments** | Right after stage 5 (owner's choice, 2026-12-24). An organizer connects their own Stripe account, and parents can pay by card next to e-transfer and cash. Stripe test mode until a yes |
 
 **Before the trial in stage 4:** real families' details go in for the first time, so the owner approves the privacy page, and trial coaches are told it is a trial.
 
@@ -169,7 +169,9 @@ No coach has said yet that they would pay this. Ask the trial coaches: "Would yo
 ### Stage 5: organizers pay the owner
 Stripe Checkout with one-time payments. No subscriptions, so no Stripe Billing. The server marks a camp as paid only after Stripe's signed message arrives, never because a success page opened. Built in a Stripe sandbox with limited keys. Tax collection stays off until an accountant says what applies.
 
-### Stage 6: parents pay by card (plan only)
+### Stage 6: parents pay by card (right after stage 5)
+Optional for each organizer, and e-transfer stays the main way to pay. CampTally adds no fee of its own. A child is marked paid only after Stripe's signed message arrives. The organizer is told before switching it on what Stripe charges ([2.9% + $0.30](https://stripe.com/en-ca/pricing) for a Canadian card, about $3.93 on $125) and that Stripe [keeps its fee on a refund](https://docs.stripe.com/refunds). Stripe charges the app's owner [nothing extra](https://stripe.com/en-ca/connect/pricing) when it sets and collects the organizers' fees itself. To plan: refunds when a camp is cancelled, a card payment that arrives for a spot just lost, and disputes.
+
 Stripe Connect with direct charges. Each organizer has their own full Stripe account and is the seller, pays Stripe's fees and handles refunds. The money goes to the organizer and never through the owner's account. Built on Accounts v2, with card payments switched on only once Stripe says the organizer's account is active.
 
 ## 9. Testing

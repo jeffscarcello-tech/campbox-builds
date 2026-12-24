@@ -62,5 +62,5 @@ Next: a new date letter, 0.4.4. Worker code t9, updater t3. The live site change
 - For a professional: consent rules for group messages, and how long children's waivers must be kept.
 
 ## Later stages
-4 security check and trial. 5 Stripe plans and About page. 6 card payments, only if trial coaches ask.
+4 security check and trial. 5 Stripe plans and About page. 6 parents' card payments, right after stage 5 (owner's choice, 2026-12-24). Both still need a yes to start.
 Before the first paying customer: the list for a professional (privacy law, waivers, taxes), then the security check.
