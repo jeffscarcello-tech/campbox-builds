@@ -1,15 +1,15 @@
 # CampTally status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t9 | ct-20261224e (0.5.0), payments off | `/api/health` |
+| `camptallytest.shotpulse.app` | t9 | ct-20261225a (0.5.1), payments off. It installs by itself when its pull request is merged; until then it is ct-20261224e (0.5.0) | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
 | `camptally.shotpulse.app` (**live**) | t8 | ct-20261224d (0.4.3) | `/api/health` |
 
-Next: a new date letter, 0.5.1. Worker code t10, updater t3. The live site changes only after a yes in the chat.
+Next: a new date letter, 0.5.2. Worker code t10, updater t3. The live site changes only after a yes in the chat.
 
 ## On Cloudflare
 - Database `camptallytest` (`978afa42-1abe-474a-a816-7822fd2cc84d`). It holds the owner's own test camp.
@@ -42,10 +42,13 @@ Next: a new date letter, 0.5.1. Worker code t10, updater t3. The live site chang
 
 - **0.5.0 and t9, stage 5, on the test site only.** Paying for a camp, cancelling one, refunds, receipts, giving a camp, About and Terms. Tested: all 74 suites, with a made-up Stripe; 58 of 58 on the real test site with payments off, and the made-up rows were removed. **Not tested: the real Stripe**, because its sandbox isn't connected yet.
 
+- **0.5.1, layout fixes, for the test site only.** Found by a new layout check on every screen and pop-up: normal, long and empty data, Normal and Largest text, light and dark, 320 px phones to a computer. What was wrong: labels and date boxes cut off, **Remove this group** touching Cancel and Save, words tight against buttons, uneven room under pop-up titles, and the cartoon covering its choices with the phone on its side. A first version of these fixes was lost before it was saved, so they were made again. Tested: all 85 suites. The `trouble` test sometimes failed because it left a page too early; it now waits (72 runs in a row passed). No Worker, database or Stripe change. Not tested: a real iPhone.
+
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
+- **0.5.1:** merge its pull request, then on the iPhone tap Settings, Check for updates. Try Settings, Text size, Largest, then open a camp's **Name, dates and place** and a group. Live gets it only after its own yes.
 - **Stage 5:** make a separate Stripe account for CampTally with a sandbox, connect that sandbox to the chat, put the limited key on Cloudflare as `STRIPE_KEY` (Worker `camptallytest`), and say which seller name to show. Then Claude makes the product, two prices and the event destination there and sets `STRIPE_HOOK`, `STRIPE_PRICES`, `PAY_FROM` and `SELLER`. Never ShotPulse's Stripe account.
 - **Stage 5, after that:** one test payment with card 4242 4242 4242 4242, cancel that camp, and see the refund.
 - Read `/about` and `/terms` on the test site and say if the words are fine. The parts about money show once payments are on. Then pick a tagline.
