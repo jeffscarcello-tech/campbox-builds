@@ -5,9 +5,9 @@ Last updated: 2026-12-25
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t9 | ct-20261225a (0.5.1), payments off. It installs by itself when its pull request is merged; until then it is ct-20261224e (0.5.0) | `/api/health` |
+| `camptallytest.shotpulse.app` | t9 | ct-20261225a (0.5.1), payments off | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
-| `camptally.shotpulse.app` (**live**) | t8 | ct-20261224d (0.4.3) | `/api/health` |
+| `camptally.shotpulse.app` (**live**) | t9 | ct-20261225a (0.5.1), payments off | `/api/health` |
 
 Next: a new date letter, 0.5.2. Worker code t10, updater t3. The live site changes only after a yes in the chat.
 
@@ -42,17 +42,16 @@ Next: a new date letter, 0.5.2. Worker code t10, updater t3. The live site chang
 
 - **0.5.0 and t9, stage 5, on the test site only.** Paying for a camp, cancelling one, refunds, receipts, giving a camp, About and Terms. Tested: all 74 suites, with a made-up Stripe; 58 of 58 on the real test site with payments off, and the made-up rows were removed. **Not tested: the real Stripe**, because its sandbox isn't connected yet.
 
-- **0.5.1, layout fixes, for the test site only.** Found by a new layout check on every screen and pop-up: normal, long and empty data, Normal and Largest text, light and dark, 320 px phones to a computer. What was wrong: labels and date boxes cut off, **Remove this group** touching Cancel and Save, words tight against buttons, uneven room under pop-up titles, and the cartoon covering its choices with the phone on its side. A first version of these fixes was lost before it was saved, so they were made again. Tested: all 85 suites. The `trouble` test sometimes failed because it left a page too early; it now waits (72 runs in a row passed). No Worker, database or Stripe change. Not tested: a real iPhone.
+- **0.5.1, layout fixes, on both sites.** Found by a new layout check on every screen and pop-up: normal, long and empty data, Normal and Largest text, light and dark, 320 px phones to a computer. What was wrong: labels and date boxes cut off, **Remove this group** touching Cancel and Save, words tight against buttons, uneven room under pop-up titles, and the cartoon covering its choices with the phone on its side. A first version of these fixes was lost before it was saved, so they were made again. Tested: all 85 suites. The `trouble` test sometimes failed because it left a page too early; it now waits (72 runs in a row passed). The owner looked at it on the test site and said yes to it, then yes to live. Live got Worker code t9 (same SHA-256 as the test site) and the same app file on 2026-12-25, which also brought cancelling a camp, `/about` and `/terms`. It has no Stripe settings, so payments are off. Checked on live: health, first page, About, Terms, Privacy, no install page, the settings and timer as before, two new columns and two new tables in the database. Not tested on live: signing in, and `look.mjs`, because this session couldn't reach the site directly.
 
 ## Different from the brief
 - Clean-up deletes the families' details after 12 months but keeps the camp's own setup, so it can be copied next year.
 
 ## Waiting on the owner
-- **0.5.1:** merge its pull request, then on the iPhone tap Settings, Check for updates. Try Settings, Text size, Largest, then open a camp's **Name, dates and place** and a group. Live gets it only after its own yes.
 - **Stage 5:** make a separate Stripe account for CampTally with a sandbox, connect that sandbox to the chat, put the limited key on Cloudflare as `STRIPE_KEY` (Worker `camptallytest`), and say which seller name to show. Then Claude makes the product, two prices and the event destination there and sets `STRIPE_HOOK`, `STRIPE_PRICES`, `PAY_FROM` and `SELLER`. Never ShotPulse's Stripe account.
 - **Stage 5, after that:** one test payment with card 4242 4242 4242 4242, cancel that camp, and see the refund.
-- Read `/about` and `/terms` on the test site and say if the words are fine. The parts about money show once payments are on. Then pick a tagline.
-- Live gets stage 5 only after its own yes. Real payments also need the professional's answers and a new security check.
+- Read `/about` and `/terms` and say if the words are fine. They are on the live site too since 2026-12-25; Terms says it is a draft. The parts about money show once payments are on. Then pick a tagline.
+- The stage 5 code is on live since 2026-12-25 with payments off. Real payments need their own yes, the professional's answers and a new security check.
 - Print one poster.
 - CrankPulse has the same two bar problems (`black-translucent` and `fullHeight()`). Not changed from here: the owner has a message to paste into its own project. Its saved copy answers every address, so there the page must be opened, left 10 seconds and reloaded before adding the icon.
 - Finish trying stage 3 on an iPhone: add a group, open sign-up, add a made-up child, then Camp day in airplane mode. Their own camp is on the test site: don't delete it.
