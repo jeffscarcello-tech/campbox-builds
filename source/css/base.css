@@ -22,11 +22,12 @@ a.btn,a.item{text-decoration:none;color:inherit}
 .btn[disabled]{opacity:.55}
 .row{display:flex;gap:10px;margin:10px 0 0}
 .row>.btn{flex:1 1 0;min-width:0}
-.btn+.btn{margin-top:10px}.row>.btn+.btn{margin-top:0}
+/* the same room above every button, whatever comes before it */
+.btn+.btn,p+.btn,h4+.btn,.hint+.btn,.field+.btn,.row+.btn,.paper+.btn,.link+.btn,.addr+.btn{margin-top:10px}.row>.btn+.btn{margin-top:0}
 .fl{display:block;font-weight:700;font-size:15px;margin:12px 0 4px}
 .fl small,.hint{font-weight:400;color:var(--dim);font-size:14px}
 .hint{display:block;margin:4px 0 0}
-.field{display:block;width:100%;min-width:0;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:10px 14px;font-size:17px;margin:0;-webkit-appearance:none;appearance:none}
+.field{display:block;width:100%;min-width:0;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:10px 14px;font-size:17px;margin:0;text-overflow:ellipsis;-webkit-appearance:none;appearance:none}
 select.field{padding-right:40px;text-overflow:ellipsis;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}
 .field::placeholder{color:var(--dim);opacity:1}
 textarea.field{height:auto;min-height:96px;resize:vertical;line-height:1.4}
@@ -35,8 +36,9 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
 .field[aria-invalid=true]{border:2px solid var(--bad)}
 .fe{color:var(--bad);font-weight:700;font-size:14px;margin:4px 0 0}
 .fe:empty{display:none}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px;align-items:start}
-.two .fl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* two boxes side by side. They go under each other where a label or a date would not fit: small phones and Largest text */
+.two{--min:120px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--min)*var(--ts,1))),1fr));gap:0 10px;align-items:start}
+.two:has(>div>[type=date]){--min:150px}.two.wide{--min:170px}
 .list{margin:0 -16px -16px}
 .item{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:var(--tx)}
 .item:first-child{border-top:0}

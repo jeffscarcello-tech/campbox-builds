@@ -13,6 +13,8 @@
 | `browser/list.mjs` | Real taps for the list: Mark paid, Undo, part payments, two phones at once, offers and the parent's answer, 48 hours, and the Excel file opened by a separate reader (needs Python with `openpyxl`) |
 | `browser/day.mjs` | A first camp step by step, camp day on several phones with no signal and lost answers, other days, helpers, emails, and every PDF, and the posters: every design with short, long and crowded camps, nothing cut off or overlapping, and a limit on ink |
 | `browser/tour.mjs` | Every screen and pop-up at 7 sizes, light and dark, long names, nothing in the list, Largest text, with a pretend notch. Fails if an amount is cut short. Add `shots` for pictures |
+| `browser/tour.mjs "app light" checker` | The same screens measured by the shared layout checker (`layout-check.mjs`), from 320 px up, with the browser's own notch: words cut off, things that overlap or are covered, small buttons, contrast. Also the room above buttons and under pop-up titles. Findings that are right on purpose are in `ALLOW`, each with its reason |
+| `layout.selftest.mjs` | Proves the layout checker: a good page passes, 19 broken ones are caught |
 | `browser/a11y.mjs` | Tap sizes, contrast and button names |
 | `browser/big.mjs` | 200 athletes on a phone, a 200-child camp day, 20 pages racing for 3 spots, a second coach looking in |
 | `browser/buttons.mjs` | Every button in the source is tapped by some test |
