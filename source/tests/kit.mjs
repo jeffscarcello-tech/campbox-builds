@@ -1,4 +1,5 @@
 // Shared pieces for the browser tests: the real server code, a built copy of the app, and phones that fail the run on any error.
+import './no-news.mjs';
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
 import { startSite, installBuild, newIp } from './harness.mjs';
 export const { chromium } = createRequire(import.meta.url)('playwright');
