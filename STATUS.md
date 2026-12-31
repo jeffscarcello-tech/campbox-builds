@@ -7,7 +7,7 @@ Last updated: 2026-12-31
 |---|---|---|---|
 | `camptallytest.shotpulse.app` | t9 | ct-20261231a (0.5.2, what's new list), payments off | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
-| `camptally.shotpulse.app` (**live**) | t9 | ct-20261225a (0.5.1), payments off | `/api/health` |
+| `camptally.shotpulse.app` (**live**) | t9 | ct-20261231a (0.5.2, since Dec 31), payments off | `/api/health` |
 
 Next: a new date letter, 0.5.3. Worker code t10, updater t3. The live site changes only after a yes in the chat.
 
