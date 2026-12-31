@@ -105,12 +105,12 @@
   let lastQuiet = 0;
   function quietCheck() {
     if (Date.now() - lastQuiet < 8000 || !navigator.onLine) return; lastQuiet = Date.now();
-    liveBuild().then(b => { if (!b || b === APP.build || st().updSeen === b) return; st().updSeen = b; save(); $('#bannerTx').textContent = 'A new version is ready'; $('#banner').style.display = 'flex'; $('#bannerGo').onclick = () => applyUpdate(b); }).catch(() => {});
+    liveBuild().then(async b => { if (!b || b === APP.build || st().updSeen === b) return; const ls = await WhatsNew.get(b); if (st().updSeen === b) return; st().updSeen = b; save(); $('#bannerTx').textContent = 'A new version is ready'; WhatsNew.banner($('#banner'), $('#bannerTx'), ls); $('#banner').style.display = 'flex'; $('#bannerGo').onclick = () => applyUpdate(b); }).catch(() => {});
   }
   /* the old service worker can make its saved copy again while the page reloads: clear it once the new one is running */
   const dropOld = () => { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('camptally-') && k !== 'camptally-' + APP.build).forEach(k => caches.delete(k))).catch(() => {}); };
   function afterReload() {
-    const s = st(); if (!s.updTo) return; if (APP.build === s.updTo) { s.updTo = s.updSeen = null; s.updTries = 0; save(); setTimeout(dropOld, 3000); return toast('Updated to ' + APP.label, 3500); }
+    const s = st(), told = WhatsNew.after(); if (!s.updTo) return; if (APP.build === s.updTo) { s.updTo = s.updSeen = null; s.updTries = 0; save(); setTimeout(dropOld, 3000); return told ? 0 : toast('Updated to ' + APP.label, 3500); }
     if (s.updTries) { s.updTo = null; s.updTries = 0; return save(); } s.updTries = 1; save(); const want = s.updTo; setTimeout(() => applyUpdate(want), 8000);   // the server copy can lag a few seconds: try once more
   }
 

@@ -6,6 +6,7 @@ What is installed where, and what is waiting: [STATUS.md](STATUS.md). The full p
 This repo is public. No keys, passwords, real names, emails or anything about real kids goes in it.
 
 ## Recent changes
+- Dec 31 2026, `ct-20261231a` (0.5.2): **what's new**. Up to three plain lines above Update now, and once after updating.
 - **ct-20261225a (0.5.1), 2026-12-25, both sites, Worker code t9.** Layout fixes on every screen and pop-up. Two boxes side by side go under each other where a label or a date doesn't fit (small phones, Largest text), so nothing is cut off. The same room above every button and under every pop-up title. A long camp name in Largest text gets the whole line, with Open or Cancelled under it. A smaller cartoon with the phone on its side.
 - **ct-20261224e (0.5.0), 2026-12-24, Worker code t9. On the live site since 2026-12-25 with 0.5.1.** Coaches can pay for a camp, cancel a camp and get their money back; receipts; the site owner can give a camp away and answer refund requests; pages `/about` and `/terms`. Payments stay off until a site has its Stripe settings.
 - **ct-20261224d (0.4.3), 2026-12-24, Worker code t8.** Sign in with Face ID, Touch ID, a fingerprint or Windows Hello, next to the emailed codes.
@@ -101,6 +102,7 @@ The live Worker `camptally` has the same settings as `camptallytest`, with its o
 - **The parent's private link** is stored only as a fingerprint, so a copy of the database doesn't give the links away. Sending it again can end the older ones, and fixing the parent's email address always does.
 
 ## Build and test
+- **What's new** (Dec 31 2026): every new version needs an entry at the top of `source/news.json`: none to three short, plain lines on what users can now do or what is fixed. Behind-the-scenes changes: leave the list empty (`"t": []`). The build stops when the entry is missing. The lines show above Update now, and once after updating (`source/whatsnew.js`); new people see nothing. No server part: the build adds the lines to the end of `sw.js`, and an older page reads them there. Test: `node source/tests/browser/whatsnew.test.mjs`; the other tests switch the list off.
 - `source/version.json` holds the build name and label. `source/brand.json` and `source/icon.svg` hold the colour and logo.
 - `node source/build.mjs` writes `dist/app.json` and `dist/build.txt`. Copy both into `test/`.
 - Tests: [source/tests/README.md](source/tests/README.md).
