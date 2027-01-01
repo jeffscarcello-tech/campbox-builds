@@ -90,7 +90,7 @@
   }
 
   /* ---------- updates: the server says which build is newest ---------- */
-  const liveBuild = () => fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('http'); return r.json(); }).then(j => j.build);
+  const liveBuild = () => fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('http'); return r.json(); }).then(j => WhatsNew.now(j.build));
   async function applyUpdate(build) {
     st().updTo = build; save();
     try { const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration(); if (reg) await Promise.race([reg.update().catch(() => {}), new Promise(ok => setTimeout(ok, 4000))]); } catch (e) {}

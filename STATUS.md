@@ -5,7 +5,7 @@ Last updated: 2026-12-31
 ## Installed right now
 | Site | Worker code | App build | How to check |
 |---|---|---|---|
-| `camptallytest.shotpulse.app` | t9 | ct-20261231a (0.5.2, what's new list), payments off | `/api/health` |
+| `camptallytest.shotpulse.app` | t9 | ct-20261231b (0.5.3, what's new shows once), payments off | `/api/health` |
 | `camptally-updater.shotpulse.app` | t2 | - | open the address |
 | `camptally.shotpulse.app` (**live**) | t9 | ct-20261231a (0.5.2, since Dec 31), payments off | `/api/health` |
 
